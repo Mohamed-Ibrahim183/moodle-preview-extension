@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Moodle Submission Preview · Options</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <main class="msp-options">
+      <header>
+        <p class="msp-eyebrow">Moodle Submission Preview</p>
+        <h1>Options</h1>
+        <p class="msp-lead">
+          Configure your Moodle site. The extension requests access only to that origin and keeps
+          student files in your browser session.
+        </p>
+      </header>
+
+      <form id="hostForm" class="msp-card">
+        <label for="moodleOrigin">Moodle site URL</label>
+        <input
+          id="moodleOrigin"
+          name="moodleOrigin"
+          type="url"
+          placeholder="https://moodle.youruniversity.edu"
+          required
+          autocomplete="url"
+        />
+        <p class="msp-help">
+          Example: <code>https://moodle.example.edu</code> — only the origin is stored (no path).
+        </p>
+
+        <div class="msp-actions">
+          <button type="submit">Save and grant access</button>
+        </div>
+        <p id="formStatus" class="msp-status" role="status" aria-live="polite"></p>
+      </form>
+
+      <section class="msp-card msp-notes">
+        <h2>How to use</h2>
+        <ol>
+          <li>Save your Moodle URL and approve the permission prompt.</li>
+          <li>Open an assignment grading page on that site.</li>
+          <li>Click <strong>Preview</strong> next to a submission file.</li>
+          <li>Review the file in the Chrome side panel.</li>
+        </ol>
+        <p>
+          Supported in v1: images, PDF, CSV, and a simple Excel table. DOCX and ZIP deep preview
+          are not included yet.
+        </p>
+      </section>
+    </main>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

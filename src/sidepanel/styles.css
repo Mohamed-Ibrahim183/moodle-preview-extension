@@ -1,0 +1,187 @@
+:root {
+  color-scheme: light;
+  --bg: #eef2f6;
+  --surface: #ffffff;
+  --ink: #1c2430;
+  --muted: #5b6573;
+  --accent: #1f4b7a;
+  --accent-soft: #e7eef6;
+  --danger: #8b2e2e;
+  --border: #d7dde5;
+  --font: "Segoe UI", "Candara", "Gill Sans", sans-serif;
+  --mono: "Cascadia Mono", "Consolas", monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  min-height: 100%;
+  background:
+    radial-gradient(circle at top left, #d9e7f5 0, transparent 42%),
+    linear-gradient(180deg, #f3f6fa 0%, var(--bg) 100%);
+  color: var(--ink);
+  font-family: var(--font);
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 0.85rem;
+}
+
+.msp-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.75rem;
+}
+
+.msp-header h1 {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+
+.msp-muted {
+  margin: 0.25rem 0 0;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.msp-link-button {
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+  padding: 0;
+  text-decoration: underline;
+}
+
+.msp-banner {
+  background: var(--accent-soft);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.75rem;
+  display: grid;
+  gap: 0.6rem;
+}
+
+.msp-banner p {
+  margin: 0;
+  font-size: 0.85rem;
+}
+
+.msp-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: fit-content;
+  border: 0;
+  padding: 0.35rem 0.7rem;
+  border-radius: 6px;
+  background: var(--accent);
+  color: #fff;
+  text-decoration: none;
+  font: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.msp-meta {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.65rem 0.75rem;
+}
+
+.msp-filename {
+  font-size: 0.9rem;
+  font-weight: 600;
+  word-break: break-word;
+}
+
+.msp-preview-root {
+  flex: 1;
+  min-height: 280px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: auto;
+  padding: 0.75rem;
+}
+
+.msp-empty {
+  margin: 1.25rem 0.5rem;
+  color: var(--muted);
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+
+.msp-error {
+  margin: 0.5rem;
+  padding: 0.75rem;
+  border-radius: 8px;
+  background: #f8eaea;
+  color: var(--danger);
+  font-size: 0.88rem;
+  line-height: 1.4;
+}
+
+.msp-image-wrap {
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  min-height: 200px;
+}
+
+.msp-image {
+  max-width: 100%;
+  height: auto;
+  border-radius: 4px;
+}
+
+.msp-pdf {
+  display: block;
+  width: 100%;
+  min-height: 70vh;
+  border: 0;
+  background: #525659;
+}
+
+.msp-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.75rem;
+  font-family: var(--mono);
+}
+
+.msp-table th,
+.msp-table td {
+  border: 1px solid var(--border);
+  padding: 0.28rem 0.4rem;
+  text-align: left;
+  vertical-align: top;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-width: 180px;
+}
+
+.msp-table th {
+  background: #eef3f8;
+  position: sticky;
+  top: 0;
+}
+
+.msp-loading {
+  margin: 1rem 0.5rem;
+  color: var(--muted);
+  font-size: 0.9rem;
+}

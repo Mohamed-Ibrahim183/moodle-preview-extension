@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Moodle Submission Preview</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <header class="msp-header">
+      <div>
+        <h1>Submission Preview</h1>
+        <p class="msp-muted" id="statusLine">Waiting for a file…</p>
+      </div>
+      <button type="button" class="msp-link-button" id="openOptionsHeader">Options</button>
+    </header>
+
+    <section id="setupBanner" class="msp-banner" hidden>
+      <p>
+        Set your Moodle site URL and grant access so Preview buttons appear on grading pages.
+      </p>
+      <button type="button" class="msp-button" id="openOptionsBanner">Open options</button>
+    </section>
+
+    <section id="meta" class="msp-meta" hidden>
+      <div id="fileName" class="msp-filename"></div>
+      <div id="fileKind" class="msp-muted"></div>
+    </section>
+
+    <main id="previewRoot" class="msp-preview-root" aria-live="polite">
+      <p class="msp-empty">
+        Click <strong>Preview</strong> next to a student submission on a Moodle grading page.
+        Files are fetched with your Moodle session and rendered locally—nothing is uploaded.
+      </p>
+    </main>
+
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

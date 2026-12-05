@@ -1,0 +1,141 @@
+:root {
+  color-scheme: light;
+  --bg: #eef2f6;
+  --ink: #1c2430;
+  --muted: #5b6573;
+  --accent: #1f4b7a;
+  --surface: #ffffff;
+  --border: #d0d7e0;
+  --ok: #1f6b3a;
+  --bad: #8b2e2e;
+  --font: "Segoe UI", "Candara", "Gill Sans", sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  font-family: var(--font);
+  color: var(--ink);
+  background:
+    radial-gradient(circle at 10% 0%, #d5e5f4 0, transparent 35%),
+    linear-gradient(160deg, #f3f6fa, #e4ebf3);
+}
+
+.msp-options {
+  width: min(640px, calc(100% - 2rem));
+  margin: 2rem auto;
+  display: grid;
+  gap: 1rem;
+}
+
+.msp-eyebrow {
+  margin: 0;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-size: 0.72rem;
+  color: var(--accent);
+  font-weight: 700;
+}
+
+h1 {
+  margin: 0.35rem 0 0.5rem;
+  font-size: 1.8rem;
+  letter-spacing: -0.03em;
+}
+
+.msp-lead {
+  margin: 0;
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+.msp-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 1rem 1.1rem;
+  display: grid;
+  gap: 0.55rem;
+  box-shadow: 0 10px 30px rgb(40 30 10 / 4%);
+}
+
+label {
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+
+input[type='url'] {
+  width: 100%;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font: inherit;
+  background: #fff;
+}
+
+.msp-help {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.msp-actions {
+  margin-top: 0.35rem;
+}
+
+button {
+  border: 0;
+  border-radius: 8px;
+  background: var(--accent);
+  color: #fff;
+  padding: 0.55rem 0.9rem;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+button:hover {
+  filter: brightness(1.05);
+}
+
+.msp-status {
+  min-height: 1.2em;
+  margin: 0;
+  font-size: 0.85rem;
+}
+
+.msp-status.ok {
+  color: var(--ok);
+}
+
+.msp-status.bad {
+  color: var(--bad);
+}
+
+.msp-notes h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.msp-notes ol {
+  margin: 0.25rem 0 0.5rem 1.1rem;
+  padding: 0;
+  color: var(--muted);
+  line-height: 1.45;
+}
+
+.msp-notes p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.88rem;
+  line-height: 1.45;
+}
+
+code {
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 0.85em;
+}
