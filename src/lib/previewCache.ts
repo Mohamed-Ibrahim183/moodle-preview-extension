@@ -15,7 +15,12 @@ interface InflightEntry {
   controller: AbortController
 }
 
-const MAX_MEMORY_ENTRIES = 3
+export interface EnsureFetchOptions {
+  /** When true (default), abort other in-flight downloads. Prefetch uses false. */
+  abortOthers?: boolean
+}
+
+const MAX_MEMORY_ENTRIES = 8
 
 const memory = new Map<string, MemoryPreview>()
 const inflight = new Map<string, InflightEntry>()
@@ -23,6 +28,19 @@ const inflight = new Map<string, InflightEntry>()
 /** Stable key so the same Moodle file is fetched once and reused. */
 export function makeCacheKey(url: string): string {
   return url
+}
+
+/** Prefer stored cacheKey; fall back to makeCacheKey so claim/dedupe stay aligned. */
+export function resolvePendingCacheKey(
+  cacheKey: string | undefined,
+  url: string,
+): string {
+  return cacheKey || makeCacheKey(url)
+}
+
+/** Storage-event dedupe: same file + same updatedAt → skip; new updatedAt → re-render. */
+export function pendingDedupeKey(cacheKey: string, updatedAt: number): string {
+  return `${cacheKey}::${updatedAt}`
 }
 
 export function putMemoryPreview(cacheKey: string, preview: MemoryPreview): void {
@@ -43,6 +61,7 @@ export function getMemoryPreview(cacheKey: string): MemoryPreview | undefined {
 export function ensurePreviewFetch(
   cacheKey: string,
   start: (signal: AbortSignal) => Promise<MemoryPreview>,
+  options: EnsureFetchOptions = {},
 ): Promise<MemoryPreview> {
   const cached = getMemoryPreview(cacheKey)
   if (cached) return Promise.resolve(cached)
@@ -50,7 +69,9 @@ export function ensurePreviewFetch(
   const existing = inflight.get(cacheKey)
   if (existing) return existing.promise
 
-  abortOtherInflight(cacheKey)
+  if (options.abortOthers !== false) {
+    abortOtherInflight(cacheKey)
+  }
 
   const controller = new AbortController()
   const tracked = start(controller.signal)
@@ -139,6 +160,10 @@ export function _resetPreviewCacheForTests(): void {
 
 export function _memorySizeForTests(): number {
   return memory.size
+}
+
+export function _maxMemoryEntriesForTests(): number {
+  return MAX_MEMORY_ENTRIES
 }
 
 /** Remove leftover preview byte blobs from older builds that filled session quota. */

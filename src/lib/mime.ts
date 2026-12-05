@@ -5,6 +5,8 @@ const PDF_EXT = new Set(['pdf'])
 const CSV_EXT = new Set(['csv', 'tsv'])
 const XLSX_EXT = new Set(['xlsx', 'xls', 'xlsm', 'ods'])
 const DOCX_EXT = new Set(['docx'])
+const ARCHIVE_EXT = new Set(['zip', 'rar', '7z'])
+const PPTX_EXT = new Set(['pptx'])
 const TEXT_EXT = new Set([
   'txt',
   'md',
@@ -100,6 +102,23 @@ export function detectPreviewKind(
     return 'docx'
   }
   if (
+    mime ===
+      'application/vnd.openxmlformats-officedocument.presentationml.presentation' ||
+    mime === 'application/vnd.ms-powerpoint'
+  ) {
+    return 'pptx'
+  }
+  if (
+    mime === 'application/zip' ||
+    mime === 'application/x-zip-compressed' ||
+    mime === 'multipart/x-zip' ||
+    mime === 'application/vnd.rar' ||
+    mime === 'application/x-rar-compressed' ||
+    mime === 'application/x-7z-compressed'
+  ) {
+    return 'archive'
+  }
+  if (
     mime.startsWith('text/') ||
     mime === 'application/json' ||
     mime === 'application/xml' ||
@@ -113,6 +132,8 @@ export function detectPreviewKind(
   if (CSV_EXT.has(ext)) return 'csv'
   if (XLSX_EXT.has(ext)) return 'xlsx'
   if (DOCX_EXT.has(ext)) return 'docx'
+  if (PPTX_EXT.has(ext)) return 'pptx'
+  if (ARCHIVE_EXT.has(ext)) return 'archive'
   if (TEXT_EXT.has(ext)) return 'text'
 
   return 'unsupported'
@@ -126,4 +147,39 @@ export function looksLikePdf(bytes: Uint8Array): boolean {
   if (bytes.byteLength < 5) return false
   const head = String.fromCharCode(bytes[0]!, bytes[1]!, bytes[2]!, bytes[3]!, bytes[4]!)
   return head === '%PDF-'
+}
+
+export function isCodeFilename(filename: string): boolean {
+  const ext = extensionOf(filename)
+  return [
+    'js',
+    'ts',
+    'py',
+    'java',
+    'c',
+    'cpp',
+    'h',
+    'hpp',
+    'cs',
+    'rb',
+    'go',
+    'rs',
+    'sql',
+    'css',
+    'html',
+    'htm',
+    'xml',
+    'json',
+    'yaml',
+    'yml',
+    'toml',
+    'sh',
+    'bat',
+    'ps1',
+    'kt',
+    'swift',
+    'r',
+    'm',
+    'tex',
+  ].includes(ext)
 }

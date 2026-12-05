@@ -3,14 +3,19 @@ import { renderCsvPreview } from './csv'
 import { renderImagePreview, type ImagePreviewControls } from './image'
 import { renderTextPreview } from './text'
 
+export interface RenderOptions {
+  maxPdfPages?: number
+  sourceUrl?: string
+}
+
 export interface RenderResult {
   cleanup: () => void
   imageControls?: ImagePreviewControls
 }
 
 /**
- * Heavy previewers (PDF.js, Mammoth, SheetJS) are loaded on demand so opening
- * the side panel for an image/text file does not parse ~2MB of unused JS.
+ * Heavy previewers (PDF.js, Mammoth, SheetJS, JSZip) are loaded on demand so opening
+ * the side panel for an image/text file does not parse unused JS.
  */
 export async function renderPreview(
   kind: PreviewKind,
@@ -18,6 +23,7 @@ export async function renderPreview(
   blob: Blob,
   filename: string,
   signal?: AbortSignal,
+  options: RenderOptions = {},
 ): Promise<RenderResult> {
   if (signal?.aborted) {
     throw new DOMException('Preview aborted', 'AbortError')
@@ -30,7 +36,12 @@ export async function renderPreview(
     }
     case 'pdf': {
       const { renderPdfPreview } = await import('./pdf')
-      return { cleanup: await renderPdfPreview(container, blob, filename, signal) }
+      return {
+        cleanup: await renderPdfPreview(container, blob, filename, signal, {
+          maxPages: options.maxPdfPages,
+          sourceUrl: options.sourceUrl,
+        }),
+      }
     }
     case 'csv':
       return { cleanup: await renderCsvPreview(container, blob, filename) }
@@ -44,6 +55,14 @@ export async function renderPreview(
     }
     case 'text':
       return { cleanup: await renderTextPreview(container, blob, filename) }
+    case 'archive': {
+      const { renderArchivePreview } = await import('./archive')
+      return { cleanup: await renderArchivePreview(container, blob, filename, signal) }
+    }
+    case 'pptx': {
+      const { renderPptxPreview } = await import('./pptx')
+      return { cleanup: await renderPptxPreview(container, blob, filename, signal) }
+    }
     case 'unsupported': {
       const el = document.createElement('div')
       el.className = 'msp-error'

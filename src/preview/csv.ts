@@ -1,4 +1,4 @@
-const MAX_ROWS = 200
+const MAX_ROWS = 500
 const MAX_COLS = 50
 
 export function renderCsvPreview(container: HTMLElement, blob: Blob, filename: string): Promise<() => void> {

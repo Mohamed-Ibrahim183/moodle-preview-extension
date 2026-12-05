@@ -5,7 +5,9 @@ import {
   ensurePreviewFetch,
   getMemoryPreview,
   makeCacheKey,
+  pendingDedupeKey,
   putMemoryPreview,
+  resolvePendingCacheKey,
   type MemoryPreview,
 } from './previewCache'
 
@@ -30,14 +32,23 @@ describe('previewCache', () => {
     expect(makeCacheKey('https://moodle/a.pdf')).toBe('https://moodle/a.pdf')
   })
 
-  it('keeps only the three most recent memory entries', () => {
-    putMemoryPreview('a', fakePreview('a', 'a'))
-    putMemoryPreview('b', fakePreview('b', 'b'))
-    putMemoryPreview('c', fakePreview('c', 'c'))
-    putMemoryPreview('d', fakePreview('d', 'd'))
-    expect(_memorySizeForTests()).toBe(3)
+  it('resolves a missing pending cacheKey to makeCacheKey(url), not url::updatedAt', () => {
+    const url = 'https://moodle/a.pdf'
+    expect(resolvePendingCacheKey(undefined, url)).toBe(makeCacheKey(url))
+    expect(resolvePendingCacheKey('', url)).toBe(makeCacheKey(url))
+    expect(resolvePendingCacheKey(url, url)).toBe(url)
+    expect(pendingDedupeKey(resolvePendingCacheKey(undefined, url), 42)).toBe(
+      `${url}::42`,
+    )
+  })
+
+  it('keeps only the eight most recent memory entries', () => {
+    for (const key of ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i']) {
+      putMemoryPreview(key, fakePreview(key, key))
+    }
+    expect(_memorySizeForTests()).toBe(8)
     expect(getMemoryPreview('a')).toBeUndefined()
-    expect(getMemoryPreview('d')?.filename).toBe('d.bin')
+    expect(getMemoryPreview('i')?.filename).toBe('i.bin')
   })
 
   it('reuses cached bytes instead of starting another fetch', async () => {

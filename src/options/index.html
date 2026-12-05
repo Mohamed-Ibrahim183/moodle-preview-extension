@@ -14,31 +14,35 @@
           <p class="msp-eyebrow">Moodle Submission Preview</p>
           <h1>Options</h1>
           <p class="msp-lead">
-            Configure your Moodle site and grading workflow. Student files stay in your browser
-            session.
+            Configure Moodle sites and grading workflow. Student files stay in your browser session.
           </p>
         </div>
       </header>
 
-      <form id="hostForm" class="msp-card">
-        <label for="moodleOrigin">Moodle site URL</label>
-        <input
-          id="moodleOrigin"
-          name="moodleOrigin"
-          type="url"
-          placeholder="https://moodle.youruniversity.edu"
-          required
-          autocomplete="url"
-        />
+      <section class="msp-card">
+        <h2>Moodle profiles</h2>
         <p class="msp-help">
-          Example: <code>https://e-learning.msa.edu.eg</code> — only the origin is stored.
+          Add one or more Moodle origins. The active profile controls where Preview buttons appear.
         </p>
-
-        <div class="msp-actions">
-          <button type="submit">Save and grant access</button>
-        </div>
+        <div id="profilesList" class="msp-profiles"></div>
+        <form id="profileForm" class="msp-profile-form">
+          <label for="profileName">Profile name</label>
+          <input id="profileName" name="profileName" type="text" placeholder="MSA" autocomplete="off" />
+          <label for="moodleOrigin">Moodle site URL</label>
+          <input
+            id="moodleOrigin"
+            name="moodleOrigin"
+            type="url"
+            placeholder="https://moodle.youruniversity.edu"
+            required
+            autocomplete="url"
+          />
+          <div class="msp-actions">
+            <button type="submit">Add / update and grant access</button>
+          </div>
+        </form>
         <p id="formStatus" class="msp-status" role="status" aria-live="polite"></p>
-      </form>
+      </section>
 
       <section class="msp-card">
         <h2>Preview behavior</h2>
@@ -49,10 +53,34 @@
             <strong>Auto Preview</strong>
             <span class="msp-help">
               When you open a new student submission, preview the main file automatically. Keep the
-              side panel open for best results (Chrome only opens the panel from a click).
+              side panel open for best results.
             </span>
           </span>
         </label>
+
+        <label class="msp-check">
+          <input id="prefetch" type="checkbox" />
+          <span>
+            <strong>Prefetch nearby files</strong>
+            <span class="msp-help">
+              Quietly fetch sibling submission files into memory so switching files is faster.
+            </span>
+          </span>
+        </label>
+
+        <label class="msp-check">
+          <input id="dualPane" type="checkbox" />
+          <span>
+            <strong>Dual pane</strong>
+            <span class="msp-help">
+              Show a split preview. Alt-click or right-click a file chip for the second pane.
+            </span>
+          </span>
+        </label>
+
+        <label for="pdfMaxPages">PDF page limit</label>
+        <input id="pdfMaxPages" type="number" min="1" max="150" step="1" />
+        <p class="msp-help">Default 40. Higher values use more memory on long PDFs.</p>
 
         <label for="themeSelect">Theme</label>
         <select id="themeSelect">
@@ -63,20 +91,48 @@
         <p class="msp-help">Also toggle from the side panel header.</p>
       </section>
 
+      <section class="msp-card">
+        <h2>Assignment Auto Preview preference</h2>
+        <p class="msp-help">
+          Optional override for the current grading assignment (<code>cmid</code> from the Moodle URL).
+        </p>
+        <label for="assignCmid">Assignment cmid</label>
+        <input id="assignCmid" type="text" inputmode="numeric" placeholder="e.g. 12345" />
+        <label for="preferredKind">Preferred file kind</label>
+        <select id="preferredKind">
+          <option value="">No preference</option>
+          <option value="pdf">PDF</option>
+          <option value="docx">Word</option>
+          <option value="pptx">PowerPoint</option>
+          <option value="xlsx">Spreadsheet</option>
+          <option value="image">Image</option>
+          <option value="archive">ZIP/RAR archive</option>
+          <option value="text">Text/code</option>
+        </select>
+        <label class="msp-check">
+          <input id="skipText" type="checkbox" />
+          <span>Deprioritize text files for this assignment</span>
+        </label>
+        <div class="msp-actions">
+          <button type="button" id="saveAssignPref">Save assignment preference</button>
+        </div>
+      </section>
+
       <section class="msp-card msp-notes">
         <h2>How to use</h2>
         <ol>
-          <li>Save your Moodle URL and approve the permission prompt.</li>
+          <li>Save a Moodle URL and approve the permission prompt.</li>
           <li>Reload any open grading tabs.</li>
           <li>Click <strong>Preview</strong>, or enable Auto Preview.</li>
           <li>
-            Use toolbar controls: zoom, fit, fullscreen (<kbd>F</kbd>), open original. Zoom with
-            <kbd>Ctrl</kbd> + scroll on images.
+            Use the file strip and <kbd>←</kbd>/<kbd>→</kbd> (or <kbd>[</kbd>/<kbd>]</kbd>) to switch
+            files. Toolbar: zoom, fit, fullscreen (<kbd>F</kbd>), open original.
           </li>
         </ol>
         <p>
-          Supported: images, PDF (rendered in-panel), Word (.docx), Excel (.xlsx/.xls), CSV/TSV,
-          and common text/code files. PowerPoint (.pptx) and ZIP archives are not previewed yet.
+          Supported: images, PDF, Word (.docx), PowerPoint (.pptx), Excel, CSV/TSV, ZIP/RAR
+          (file tree), and common text/code files. Scratch notes stay local and are never written to
+          Moodle.
         </p>
       </section>
     </main>

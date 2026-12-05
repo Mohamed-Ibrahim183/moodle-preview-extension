@@ -1,6 +1,7 @@
 import { fetchToMemoryPreview } from './lib/fetchFile'
 import { getHostConfig } from './lib/host'
 import {
+  abortOtherInflight,
   claimMemoryPreview,
   clearLegacyPreviewByteStorage,
   ensurePreviewFetch,
@@ -13,7 +14,11 @@ import {
   type ExtensionResponse,
   type PendingPreview,
   type SubmissionFile,
+  type SubmissionListState,
 } from './lib/types'
+
+let lastStudentKey: string | undefined
+let lastPreviewSeq = 0
 
 chrome.runtime.onInstalled.addListener(() => {
   void chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true })
@@ -63,15 +68,52 @@ async function handleMessage(
       void chrome.action.setBadgeText({ text: '' })
       return { ok: true, preview }
     }
+    case 'SUBMISSION_LIST': {
+      await storeSubmissionList({
+        files: sanitizeFiles(message.files),
+        activeUrl: message.activeUrl,
+        studentKey: message.studentKey,
+        cmid: message.cmid,
+        updatedAt: Date.now(),
+      })
+      return { ok: true }
+    }
+    case 'PREFETCH_FILES': {
+      if (message.studentKey && lastStudentKey && message.studentKey !== lastStudentKey) {
+        return { ok: true }
+      }
+      const files = sanitizeFiles(message.files).slice(0, 4)
+      for (const file of files) {
+        try {
+          await assertAllowedSubmissionUrl(file.url)
+          if (message.studentKey && lastStudentKey && message.studentKey !== lastStudentKey) {
+            break
+          }
+          const cacheKey = makeCacheKey(file.url)
+          void ensurePreviewFetch(
+            cacheKey,
+            (signal) => fetchToMemoryPreview(file.url, file.filename, undefined, signal),
+            { abortOthers: false },
+          ).catch(() => undefined)
+        } catch {
+          // skip invalid prefetch targets
+        }
+      }
+      return { ok: true }
+    }
     case 'PREVIEW_FILE': {
       if (!message.file || typeof message.file.url !== 'string') {
         return { ok: false, error: 'Invalid preview payload.' }
       }
 
+      const seq = ++lastPreviewSeq
       const tabId = sender.tab?.id
       openSidePanelSync(sender)
 
       await assertAllowedSubmissionUrl(message.file.url)
+      if (seq !== lastPreviewSeq) {
+        return { ok: true }
+      }
 
       const updatedAt = Date.now()
       const cacheKey = makeCacheKey(message.file.url)
@@ -84,12 +126,44 @@ async function handleMessage(
         sourceTabId: tabId,
       }
 
-      // Reuse memory/inflight for this URL; abort downloads for other students.
-      void ensurePreviewFetch(cacheKey, (signal) =>
-        fetchToMemoryPreview(file.url, file.filename, undefined, signal),
-      )
+      const studentKey = message.studentKey
+      const studentChanged =
+        Boolean(studentKey) && Boolean(lastStudentKey) && studentKey !== lastStudentKey
+      if (studentChanged) {
+        abortOtherInflight(cacheKey)
+      }
+      if (studentKey) lastStudentKey = studentKey
 
-      await queuePreview(file, cacheKey, updatedAt)
+      // Same-student sibling switch: do not abort sibling prefetch.
+      const abortOthers = studentChanged || !studentKey
+
+      void ensurePreviewFetch(
+        cacheKey,
+        (signal) => fetchToMemoryPreview(file.url, file.filename, undefined, signal),
+        { abortOthers },
+      ).catch(() => undefined)
+
+      if (seq !== lastPreviewSeq) {
+        return { ok: true }
+      }
+
+      if (message.files?.length) {
+        await storeSubmissionList({
+          files: sanitizeFiles(message.files),
+          activeUrl: file.url,
+          studentKey,
+          cmid: message.cmid,
+          updatedAt,
+        })
+      } else {
+        await patchSubmissionListActive(file.url, studentKey, message.cmid)
+      }
+
+      if (seq !== lastPreviewSeq) {
+        return { ok: true }
+      }
+
+      await queuePreview(file, cacheKey, updatedAt, studentKey, message.cmid)
       void chrome.action.setBadgeBackgroundColor({ color: '#1f4b7a' })
       void chrome.action.setBadgeText({ text: '•' })
       return { ok: true }
@@ -101,15 +175,57 @@ async function handleMessage(
   }
 }
 
+function sanitizeFiles(files: SubmissionFile[] | undefined): SubmissionFile[] {
+  if (!Array.isArray(files)) return []
+  const seen = new Set<string>()
+  const out: SubmissionFile[] = []
+  for (const file of files) {
+    if (!file || typeof file.url !== 'string' || !file.url) continue
+    if (seen.has(file.url)) continue
+    seen.add(file.url)
+    out.push({
+      url: file.url,
+      filename:
+        typeof file.filename === 'string' && file.filename ? file.filename : 'submission',
+    })
+  }
+  return out
+}
+
+async function storeSubmissionList(state: SubmissionListState): Promise<void> {
+  await chrome.storage.session.set({ [STORAGE_KEYS.submissionList]: state })
+}
+
+async function patchSubmissionListActive(
+  activeUrl: string,
+  studentKey?: string,
+  cmid?: string,
+): Promise<void> {
+  const result = await chrome.storage.session.get(STORAGE_KEYS.submissionList)
+  const prev = result[STORAGE_KEYS.submissionList] as SubmissionListState | undefined
+  if (!prev?.files?.length) return
+  await storeSubmissionList({
+    ...prev,
+    activeUrl,
+    studentKey: studentKey ?? prev.studentKey,
+    cmid: cmid ?? prev.cmid,
+    updatedAt: Date.now(),
+  })
+}
+
 async function queuePreview(
   file: SubmissionFile,
   cacheKey: string,
   updatedAt: number,
+  studentKey?: string,
+  cmid?: string,
 ): Promise<void> {
   const pending: PendingPreview = {
     file,
     updatedAt,
     cacheKey,
+    studentKey,
+    cmid,
   }
   await chrome.storage.session.set({ [STORAGE_KEYS.pendingPreview]: pending })
 }

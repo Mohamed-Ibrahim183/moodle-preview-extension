@@ -4,8 +4,8 @@ export default defineManifest({
   manifest_version: 3,
   name: 'Moodle Submission Preview',
   description:
-    'Preview Moodle assignment submissions (images, PDF, Word, Excel, CSV, text) in a side panel while grading—no manual download.',
-  version: '1.2.0',
+    'Preview Moodle assignment submissions (images, PDF, Word, Excel, ZIP/RAR, CSV, text) in a side panel while grading—no manual download.',
+  version: '1.3.1',
   content_security_policy: {
     extension_pages: "script-src 'self' 'wasm-unsafe-eval'; object-src 'self';",
   },

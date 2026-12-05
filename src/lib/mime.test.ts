@@ -20,7 +20,9 @@ describe('detectPreviewKind', () => {
     expect(detectPreviewKind('essay.docx')).toBe('docx')
     expect(detectPreviewKind('notes.txt')).toBe('text')
     expect(detectPreviewKind('main.py')).toBe('text')
-    expect(detectPreviewKind('slides.pptx')).toBe('unsupported')
+    expect(detectPreviewKind('slides.pptx')).toBe('pptx')
+    expect(detectPreviewKind('pack.zip')).toBe('archive')
+    expect(detectPreviewKind('bundle.rar')).toBe('archive')
   })
 
   it('falls back to content-type', () => {

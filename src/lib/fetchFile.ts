@@ -231,6 +231,19 @@ function mimeForPreview(
       'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
     )
   }
+  if (kind === 'pptx') {
+    return (
+      header ||
+      'application/vnd.openxmlformats-officedocument.presentationml.presentation'
+    )
+  }
+  if (kind === 'archive') {
+    if (header) return header
+    const ext = extensionOf(filename)
+    if (ext === 'rar') return 'application/vnd.rar'
+    if (ext === '7z') return 'application/x-7z-compressed'
+    return 'application/zip'
+  }
   if (kind === 'text') return header || 'text/plain'
   return header || 'application/octet-stream'
 }

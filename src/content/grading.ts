@@ -1,7 +1,12 @@
 import { getHostConfig } from '../lib/host'
-import { detectPreviewKind } from '../lib/mime'
-import { getSettings } from '../lib/settings'
-import type { ExtensionMessage, ExtensionResponse } from '../lib/types'
+import { detectCmid, detectStudentKeyFromPage } from '../lib/moodleContext'
+import { getAssignmentPref, getSettings } from '../lib/settings'
+import type {
+  ExtensionMessage,
+  ExtensionResponse,
+  SubmissionFile,
+  UserSettings,
+} from '../lib/types'
 import {
   createAutoPreviewState,
   decideAutoPreview,
@@ -9,9 +14,9 @@ import {
 } from './autoPreview'
 import {
   detectSubmissionLinks,
-  submissionLinkPriority,
   type DetectedLink,
 } from './linkDetect'
+import { pickPrimarySubmission, rankSubmissionLinks } from './scoreLink'
 
 const BUTTON_ATTR = 'data-msp-preview'
 const STYLE_ID = 'msp-preview-styles'
@@ -20,6 +25,8 @@ const DEBOUNCE_MS = 150
 let decorateTimer: number | undefined
 let autoPreviewState: AutoPreviewState = createAutoPreviewState()
 let autoPreviewEnabled = false
+let prefetchEnabled = true
+let settingsCache: UserSettings | undefined
 let stopped = false
 
 async function main(): Promise<void> {
@@ -35,8 +42,9 @@ async function main(): Promise<void> {
   if (location.origin !== config.moodleOrigin) return
 
   try {
-    const settings = await getSettings()
-    autoPreviewEnabled = settings.autoPreview
+    settingsCache = await getSettings()
+    autoPreviewEnabled = settingsCache.autoPreview
+    prefetchEnabled = settingsCache.prefetch
   } catch {
     return
   }
@@ -44,14 +52,18 @@ async function main(): Promise<void> {
   injectStyles()
   decorateLinks()
   maybeAutoPreview()
+  void publishSubmissionList()
 
   try {
     chrome.storage.onChanged.addListener((changes, area) => {
       if (stopped || !isExtensionAlive()) return
       if (area !== 'sync' || !changes.settings) return
-      const next = changes.settings.newValue as { autoPreview?: boolean } | undefined
-      autoPreviewEnabled = Boolean(next?.autoPreview)
-      if (autoPreviewEnabled) maybeAutoPreview()
+      void getSettings().then((next) => {
+        settingsCache = next
+        autoPreviewEnabled = next.autoPreview
+        prefetchEnabled = next.prefetch
+        if (autoPreviewEnabled) maybeAutoPreview()
+      })
     })
   } catch {
     return
@@ -68,6 +80,7 @@ async function main(): Promise<void> {
       if (!isExtensionAlive()) return
       decorateLinks()
       maybeAutoPreview()
+      void publishSubmissionList()
     }, DEBOUNCE_MS)
   })
   observer.observe(document.documentElement, { childList: true, subtree: true })
@@ -145,83 +158,87 @@ function decorateLinks(): void {
 
 function maybeAutoPreview(): void {
   if (!autoPreviewEnabled || !isExtensionAlive()) return
-  const primary = pickPrimarySubmission(detectSubmissionLinks(document))
+  const links = detectSubmissionLinks(document)
+  const pref = settingsCache ? getAssignmentPref(settingsCache, detectCmid()) : undefined
+  const primary = pickPrimarySubmission(links, pref)
   if (!primary) return
 
   const decision = decideAutoPreview(
     autoPreviewState,
-    detectStudentKey(),
+    detectStudentKeyFromPage(),
     primary.url,
   )
   autoPreviewState = decision.state
   if (!decision.preview) return
   void requestPreview(primary.url, primary.filename)
+  maybePrefetchSiblings(links, primary.url)
 }
 
-function pickPrimarySubmission(links: DetectedLink[]): DetectedLink | null {
-  if (links.length === 0) return null
-  const ranked = [...links].sort((a, b) => scoreLink(b) - scoreLink(a))
-  return ranked[0] ?? null
-}
-
-function scoreLink(link: DetectedLink): number {
-  const areaBoost = submissionLinkPriority(link.url)
-  const kind = detectPreviewKind(link.filename)
-  let kindScore = 0
-  switch (kind) {
-    case 'pdf':
-      kindScore = 50
-      break
-    case 'docx':
-      kindScore = 45
-      break
-    case 'xlsx':
-      kindScore = 40
-      break
-    case 'image':
-      kindScore = 35
-      break
-    case 'csv':
-      kindScore = 30
-      break
-    case 'text':
-      kindScore = 25
-      break
-    case 'unsupported':
-      kindScore = 0
-      break
-    default: {
-      const _exhaustive: never = kind
-      kindScore = Number(_exhaustive)
-    }
+function maybePrefetchSiblings(links: DetectedLink[], activeUrl: string): void {
+  if (!prefetchEnabled || !isExtensionAlive()) return
+  const pref = settingsCache ? getAssignmentPref(settingsCache, detectCmid()) : undefined
+  const ranked = rankSubmissionLinks(links, pref)
+    .filter((link) => link.url !== activeUrl)
+    .slice(0, 3)
+    .map((link) => ({ url: link.url, filename: link.filename }))
+  if (ranked.length === 0) return
+  const message: ExtensionMessage = {
+    type: 'PREFETCH_FILES',
+    files: ranked,
+    studentKey: detectStudentKeyFromPage(),
   }
-  return areaBoost + kindScore
+  void chrome.runtime.sendMessage(message).catch(() => undefined)
 }
 
-function detectStudentKey(): string {
-  const userid = new URL(location.href).searchParams.get('userid')
-  if (userid) return `user:${userid}`
-  const heading =
-    document.querySelector('.userpicture')?.getAttribute('title') ||
-    document.querySelector('.tertiary-navigation .userpicture')?.getAttribute('alt') ||
-    document.querySelector('.page-header-headings h1, h2')?.textContent ||
-    ''
-  return `dom:${heading.trim().slice(0, 80)}:${location.pathname}`
+async function publishSubmissionList(activeUrl?: string): Promise<void> {
+  if (!isExtensionAlive()) return
+  const links = detectSubmissionLinks(document)
+  const pref = settingsCache ? getAssignmentPref(settingsCache, detectCmid()) : undefined
+  const files = rankSubmissionLinks(links, pref).map((link) => ({
+    url: link.url,
+    filename: link.filename,
+  }))
+  const message: ExtensionMessage = {
+    type: 'SUBMISSION_LIST',
+    files,
+    activeUrl,
+    studentKey: detectStudentKeyFromPage(),
+    cmid: detectCmid(),
+  }
+  try {
+    await chrome.runtime.sendMessage(message)
+  } catch (error) {
+    if (isContextInvalidated(error)) stopped = true
+  }
 }
 
 async function requestPreview(url: string, filename: string): Promise<void> {
   if (!isExtensionAlive()) return
+  const links = detectSubmissionLinks(document)
+  const pref = settingsCache ? getAssignmentPref(settingsCache, detectCmid()) : undefined
+  const files: SubmissionFile[] = rankSubmissionLinks(links, pref).map((link) => ({
+    url: link.url,
+    filename: link.filename,
+  }))
+  const studentKey = detectStudentKeyFromPage()
+  const cmid = detectCmid()
   const message: ExtensionMessage = {
     type: 'PREVIEW_FILE',
     file: { url, filename },
+    files,
+    studentKey,
+    cmid,
   }
   try {
     const response = (await chrome.runtime.sendMessage(message)) as ExtensionResponse
     if (!response?.ok) {
       console.warn('[Moodle Submission Preview]', response?.error ?? 'Preview failed')
     }
+    // Only prefetch if we are still on the same student after the round-trip.
+    if (detectStudentKeyFromPage() === studentKey) {
+      maybePrefetchSiblings(links, url)
+    }
   } catch (error) {
-    // Happens after Reload on chrome://extensions while the Moodle tab stays open.
     if (isContextInvalidated(error)) {
       stopped = true
       return

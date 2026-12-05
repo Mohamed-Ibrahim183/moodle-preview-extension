@@ -26,6 +26,9 @@
           Auto Preview
         </button>
         <button type="button" class="msp-icon-btn" id="themeToggle" title="Toggle theme">Dark</button>
+        <button type="button" class="msp-icon-btn" id="splitToggle" title="Split pane for a second file" aria-pressed="false">
+          Split
+        </button>
         <button type="button" class="msp-link-button" id="openOptionsHeader">Options</button>
       </div>
     </header>
@@ -35,6 +38,11 @@
         Set your Moodle site URL and grant access so Preview buttons appear on grading pages.
       </p>
       <button type="button" class="msp-button" id="openOptionsBanner">Open options</button>
+    </section>
+
+    <section id="fileStrip" class="msp-file-strip" hidden>
+      <div class="msp-file-strip-label">Submission files</div>
+      <div id="fileStripList" class="msp-file-strip-list" role="listbox" aria-label="Submission files"></div>
     </section>
 
     <section id="meta" class="msp-meta" hidden>
@@ -53,13 +61,31 @@
       </div>
     </section>
 
-    <main id="previewRoot" class="msp-preview-root" aria-live="polite">
-      <p class="msp-empty">
-        Click <strong>Preview</strong> next to a student submission on a Moodle grading page, or enable
-        <strong>Auto Preview</strong> in Options.
-        Files stay in your Moodle session and render locally.
-      </p>
-    </main>
+    <div id="previewPanes" class="msp-preview-panes">
+      <main id="previewRoot" class="msp-preview-root" aria-live="polite">
+        <p class="msp-empty">
+          Click <strong>Preview</strong> next to a student submission on a Moodle grading page, or enable
+          <strong>Auto Preview</strong> in Options.
+          Files stay in your Moodle session and render locally.
+        </p>
+      </main>
+      <main id="previewRootSecondary" class="msp-preview-root msp-preview-root-secondary" hidden aria-live="polite">
+        <p class="msp-empty">Select another file from the strip for the second pane.</p>
+      </main>
+    </div>
+
+    <section id="notesPanel" class="msp-notes-panel" hidden>
+      <div class="msp-notes-header">
+        <strong>Scratch notes</strong>
+        <span class="msp-muted">Local only — not saved to Moodle</span>
+      </div>
+      <textarea
+        id="scratchNotes"
+        class="msp-notes-input"
+        rows="3"
+        placeholder="Private grading notes for this student…"
+      ></textarea>
+    </section>
 
     <script type="module" src="./main.ts"></script>
   </body>

@@ -21,15 +21,34 @@ export async function renderDocxPreview(
     ADD_ATTR: ['target'],
   })
 
+  const toolbar = document.createElement('div')
+  toolbar.className = 'msp-text-toolbar'
+
   const meta = document.createElement('p')
   meta.className = 'msp-muted'
   meta.textContent = `${filename} · Word preview (approximate layout)`
+
+  const copyBtn = document.createElement('button')
+  copyBtn.type = 'button'
+  copyBtn.className = 'msp-icon-btn'
+  copyBtn.textContent = 'Copy text'
+  copyBtn.addEventListener('click', () => {
+    const text = article.innerText
+    void navigator.clipboard.writeText(text).then(() => {
+      copyBtn.textContent = 'Copied'
+      window.setTimeout(() => {
+        copyBtn.textContent = 'Copy text'
+      }, 1200)
+    })
+  })
+
+  toolbar.append(meta, copyBtn)
 
   const article = document.createElement('article')
   article.className = 'msp-docx'
   article.innerHTML = clean
 
-  container.replaceChildren(meta, article)
+  container.replaceChildren(toolbar, article)
 
   if (result.messages.length > 0) {
     const notes = document.createElement('p')
