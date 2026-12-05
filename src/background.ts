@@ -1,9 +1,10 @@
 import { fetchToMemoryPreview } from './lib/fetchFile'
 import { getHostConfig } from './lib/host'
 import {
+  claimMemoryPreview,
+  clearLegacyPreviewByteStorage,
   getInflight,
   makeCacheKey,
-  persistPreview,
   setInflight,
 } from './lib/previewCache'
 import { assertAllowedSubmissionUrl } from './lib/validateUrl'
@@ -17,7 +18,14 @@ import {
 
 chrome.runtime.onInstalled.addListener(() => {
   void chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true })
+  void clearLegacyPreviewByteStorage()
 })
+
+chrome.runtime.onStartup.addListener(() => {
+  void clearLegacyPreviewByteStorage()
+})
+
+void clearLegacyPreviewByteStorage()
 
 chrome.runtime.onMessage.addListener(
   (
@@ -50,6 +58,12 @@ async function handleMessage(
       openSidePanelSync(sender)
       return { ok: true }
     }
+    case 'CLAIM_PREVIEW': {
+      const preview = await claimMemoryPreview(message.cacheKey)
+      if (!preview) return { ok: false, error: 'Preview not ready yet.' }
+      void chrome.action.setBadgeText({ text: '' })
+      return { ok: true, preview }
+    }
     case 'PREVIEW_FILE': {
       if (!message.file || typeof message.file.url !== 'string') {
         return { ok: false, error: 'Invalid preview payload.' }
@@ -72,13 +86,7 @@ async function handleMessage(
       }
 
       if (!getInflight(cacheKey)) {
-        void setInflight(
-          cacheKey,
-          fetchToMemoryPreview(file.url, file.filename).then(async (preview) => {
-            await persistPreview(cacheKey, preview)
-            return preview
-          }),
-        )
+        void setInflight(cacheKey, fetchToMemoryPreview(file.url, file.filename))
       }
 
       await queuePreview(file, cacheKey, updatedAt)

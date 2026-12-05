@@ -12,17 +12,27 @@ export interface FetchedFile {
   byteLength: number
 }
 
+export interface FetchProgress {
+  loaded: number
+  total: number | null
+  ratio: number | null
+}
+
+export type FetchProgressCallback = (progress: FetchProgress) => void
+
 export async function fetchSubmissionFile(
   url: string,
   preferredFilename?: string,
+  onProgress?: FetchProgressCallback,
 ): Promise<FetchedFile> {
-  const preview = await fetchToMemoryPreview(url, preferredFilename)
+  const preview = await fetchToMemoryPreview(url, preferredFilename, onProgress)
   return memoryToFetched(preview)
 }
 
 export async function fetchToMemoryPreview(
   url: string,
   preferredFilename?: string,
+  onProgress?: FetchProgressCallback,
 ): Promise<MemoryPreview> {
   await assertAllowedSubmissionUrl(url)
 
@@ -41,14 +51,18 @@ export async function fetchToMemoryPreview(
   }
 
   const contentLengthHeader = response.headers.get('content-length')
+  let total: number | null = null
   if (contentLengthHeader) {
     const declared = Number(contentLengthHeader)
     if (Number.isFinite(declared) && declared > MAX_PREVIEW_BYTES) {
       throw new Error(sizeLimitMessage())
     }
+    if (Number.isFinite(declared) && declared > 0) total = declared
   }
 
-  const bytes = await readBodyWithLimit(response, MAX_PREVIEW_BYTES)
+  onProgress?.({ loaded: 0, total, ratio: total ? 0 : null })
+
+  const bytes = await readBodyWithLimit(response, MAX_PREVIEW_BYTES, total, onProgress)
   const contentType = response.headers.get('content-type')
   const disposition = response.headers.get('content-disposition')
   const filename =
@@ -56,6 +70,12 @@ export async function fetchToMemoryPreview(
     filenameFromContentDisposition(disposition) ||
     filenameFromUrl(url)
   const kind = detectPreviewKind(filename, contentType)
+
+  onProgress?.({
+    loaded: bytes.byteLength,
+    total: total ?? bytes.byteLength,
+    ratio: 1,
+  })
 
   return {
     url,
@@ -90,30 +110,42 @@ function sizeLimitMessage(): string {
 async function readBodyWithLimit(
   response: Response,
   maxBytes: number,
+  knownTotal: number | null,
+  onProgress?: FetchProgressCallback,
 ): Promise<Uint8Array> {
   if (!response.body) {
     const buffer = await response.arrayBuffer()
     if (buffer.byteLength > maxBytes) throw new Error(sizeLimitMessage())
+    onProgress?.({
+      loaded: buffer.byteLength,
+      total: knownTotal ?? buffer.byteLength,
+      ratio: 1,
+    })
     return new Uint8Array(buffer)
   }
 
   const reader = response.body.getReader()
   const chunks: Uint8Array[] = []
-  let total = 0
+  let loaded = 0
 
   while (true) {
     const { done, value } = await reader.read()
     if (done) break
     if (!value) continue
-    total += value.byteLength
-    if (total > maxBytes) {
+    loaded += value.byteLength
+    if (loaded > maxBytes) {
       await reader.cancel()
       throw new Error(sizeLimitMessage())
     }
     chunks.push(value)
+    onProgress?.({
+      loaded,
+      total: knownTotal,
+      ratio: knownTotal ? Math.min(1, loaded / knownTotal) : null,
+    })
   }
 
-  const out = new Uint8Array(total)
+  const out = new Uint8Array(loaded)
   let offset = 0
   for (const chunk of chunks) {
     out.set(chunk, offset)

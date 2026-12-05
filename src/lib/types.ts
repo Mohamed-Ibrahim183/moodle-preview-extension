@@ -23,9 +23,7 @@ export interface PendingPreview {
   cacheKey: string
 }
 
-/** Stored in chrome.storage.session — base64 avoids broken ArrayBuffer messaging. */
-export interface StoredPreviewBytes {
-  cacheKey: string
+export interface ClaimablePreview {
   url: string
   filename: string
   contentType: string | null
@@ -38,23 +36,22 @@ export const STORAGE_KEYS = {
   hostConfig: 'hostConfig',
   pendingPreview: 'pendingPreview',
   settings: 'settings',
-  previewBytesPrefix: 'previewBytes:',
 } as const
 
 export const MAX_PREVIEW_BYTES = 25 * 1024 * 1024
-/** Keep cached previews under session storage practical limits. */
-export const MAX_CACHE_STORE_BYTES = 6 * 1024 * 1024
 
 export type ExtensionMessage =
   | { type: 'PREVIEW_FILE'; file: SubmissionFile }
   | { type: 'OPEN_SIDE_PANEL' }
   | { type: 'HOST_CONFIG_UPDATED' }
   | { type: 'GET_HOST_CONFIG' }
+  | { type: 'CLAIM_PREVIEW'; cacheKey: string }
   | { type: 'PING' }
 
 export type ExtensionResponse =
   | {
       ok: true
       hostConfig?: HostConfig
+      preview?: ClaimablePreview
     }
   | { ok: false; error: string }

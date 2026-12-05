@@ -11,34 +11,65 @@ const DEBOUNCE_MS = 150
 let decorateTimer: number | undefined
 let lastAutoKey = ''
 let autoPreviewEnabled = false
+let stopped = false
 
 async function main(): Promise<void> {
-  const config = await getHostConfig()
+  if (!isExtensionAlive()) return
+
+  let config
+  try {
+    config = await getHostConfig()
+  } catch {
+    return
+  }
   if (!config) return
   if (location.origin !== config.moodleOrigin) return
 
-  const settings = await getSettings()
-  autoPreviewEnabled = settings.autoPreview
+  try {
+    const settings = await getSettings()
+    autoPreviewEnabled = settings.autoPreview
+  } catch {
+    return
+  }
 
   injectStyles()
   decorateLinks()
   maybeAutoPreview()
 
-  chrome.storage.onChanged.addListener((changes, area) => {
-    if (area !== 'sync' || !changes.settings) return
-    const next = changes.settings.newValue as { autoPreview?: boolean } | undefined
-    autoPreviewEnabled = Boolean(next?.autoPreview)
-    if (autoPreviewEnabled) maybeAutoPreview()
-  })
+  try {
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (stopped || !isExtensionAlive()) return
+      if (area !== 'sync' || !changes.settings) return
+      const next = changes.settings.newValue as { autoPreview?: boolean } | undefined
+      autoPreviewEnabled = Boolean(next?.autoPreview)
+      if (autoPreviewEnabled) maybeAutoPreview()
+    })
+  } catch {
+    return
+  }
 
   const observer = new MutationObserver(() => {
+    if (stopped || !isExtensionAlive()) {
+      observer.disconnect()
+      stopped = true
+      return
+    }
     window.clearTimeout(decorateTimer)
     decorateTimer = window.setTimeout(() => {
+      if (!isExtensionAlive()) return
       decorateLinks()
       maybeAutoPreview()
     }, DEBOUNCE_MS)
   })
   observer.observe(document.documentElement, { childList: true, subtree: true })
+}
+
+function isExtensionAlive(): boolean {
+  try {
+    return Boolean(chrome.runtime?.id)
+  } catch {
+    return false
+  }
 }
 
 function injectStyles(): void {
@@ -73,6 +104,7 @@ function injectStyles(): void {
 }
 
 function decorateLinks(): void {
+  if (!isExtensionAlive()) return
   const links = detectSubmissionLinks(document)
   for (const link of links) {
     if (link.anchor.getAttribute(BUTTON_ATTR) === '1') continue
@@ -103,7 +135,7 @@ function decorateLinks(): void {
 }
 
 function maybeAutoPreview(): void {
-  if (!autoPreviewEnabled) return
+  if (!autoPreviewEnabled || !isExtensionAlive()) return
   const primary = pickPrimarySubmission(detectSubmissionLinks(document))
   if (!primary) return
 
@@ -145,20 +177,36 @@ function detectStudentKey(): string {
   if (userid) return `user:${userid}`
   const heading =
     document.querySelector('.userpicture')?.getAttribute('title') ||
-    document.querySelector('.fullnameheader h2, .page-header-headings h1, h2')?.textContent ||
+    document.querySelector('.tertiary-navigation .userpicture')?.getAttribute('alt') ||
+    document.querySelector('.page-header-headings h1, h2')?.textContent ||
     ''
   return `dom:${heading.trim().slice(0, 80)}:${location.pathname}`
 }
 
 async function requestPreview(url: string, filename: string): Promise<void> {
+  if (!isExtensionAlive()) return
   const message: ExtensionMessage = {
     type: 'PREVIEW_FILE',
     file: { url, filename },
   }
-  const response = (await chrome.runtime.sendMessage(message)) as ExtensionResponse
-  if (!response?.ok) {
-    console.warn('[Moodle Submission Preview]', response?.error ?? 'Preview failed')
+  try {
+    const response = (await chrome.runtime.sendMessage(message)) as ExtensionResponse
+    if (!response?.ok) {
+      console.warn('[Moodle Submission Preview]', response?.error ?? 'Preview failed')
+    }
+  } catch (error) {
+    // Happens after Reload on chrome://extensions while the Moodle tab stays open.
+    if (isContextInvalidated(error)) {
+      stopped = true
+      return
+    }
+    console.warn('[Moodle Submission Preview]', error)
   }
+}
+
+function isContextInvalidated(error: unknown): boolean {
+  const text = error instanceof Error ? error.message : String(error)
+  return /extension context invalidated/i.test(text)
 }
 
 void main()

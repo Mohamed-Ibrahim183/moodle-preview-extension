@@ -182,6 +182,16 @@ body {
   background: var(--accent-soft);
 }
 
+.msp-icon-btn.is-active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+[data-theme='dark'] .msp-icon-btn.is-active {
+  color: #0f1720;
+}
+
 .msp-preview-root {
   flex: 1;
   min-height: 280px;
@@ -269,4 +279,53 @@ body {
   margin: 1rem 0.5rem;
   color: var(--muted);
   font-size: 0.9rem;
+}
+
+.msp-loading-card {
+  margin: 1.25rem 0.5rem;
+  display: grid;
+  gap: 0.7rem;
+}
+
+.msp-loading-card h2 {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 650;
+}
+
+.msp-progress {
+  width: 100%;
+  height: 10px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+
+.msp-progress-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--accent), color-mix(in srgb, var(--accent) 60%, #fff));
+  transition: width 0.12s ease-out;
+}
+
+.msp-progress-fill.is-indeterminate {
+  width: 40%;
+  animation: msp-indeterminate 1.1s ease-in-out infinite;
+}
+
+@keyframes msp-indeterminate {
+  0% {
+    transform: translateX(-120%);
+  }
+  100% {
+    transform: translateX(280%);
+  }
+}
+
+.msp-progress-meta {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.8rem;
 }
