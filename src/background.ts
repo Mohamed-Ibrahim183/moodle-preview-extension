@@ -3,9 +3,8 @@ import { getHostConfig } from './lib/host'
 import {
   claimMemoryPreview,
   clearLegacyPreviewByteStorage,
-  getInflight,
+  ensurePreviewFetch,
   makeCacheKey,
-  setInflight,
 } from './lib/previewCache'
 import { assertAllowedSubmissionUrl } from './lib/validateUrl'
 import {
@@ -75,7 +74,7 @@ async function handleMessage(
       await assertAllowedSubmissionUrl(message.file.url)
 
       const updatedAt = Date.now()
-      const cacheKey = makeCacheKey(message.file.url, updatedAt)
+      const cacheKey = makeCacheKey(message.file.url)
       const file: SubmissionFile = {
         url: message.file.url,
         filename:
@@ -85,9 +84,10 @@ async function handleMessage(
         sourceTabId: tabId,
       }
 
-      if (!getInflight(cacheKey)) {
-        void setInflight(cacheKey, fetchToMemoryPreview(file.url, file.filename))
-      }
+      // Reuse memory/inflight for this URL; abort downloads for other students.
+      void ensurePreviewFetch(cacheKey, (signal) =>
+        fetchToMemoryPreview(file.url, file.filename, undefined, signal),
+      )
 
       await queuePreview(file, cacheKey, updatedAt)
       void chrome.action.setBadgeBackgroundColor({ color: '#1f4b7a' })

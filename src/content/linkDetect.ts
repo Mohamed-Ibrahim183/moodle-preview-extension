@@ -8,7 +8,9 @@ export interface DetectedLink {
 
 const PLUGINFILE_HINT = /pluginfile\.php/i
 const FILE_AREA_HINT =
-  /submission_files|introattachment|area=submission|mod_assign\/submission/i
+  /submission_files|introattachment|area=submission|mod_assign\/submission|assignsubmission_file|assignfeedback_file/i
+const NON_SUBMISSION_PLUGINFILE =
+  /\/user\/(?:icon|draftfile)|\/profile\/|\/coursecat\/|\/course\/overviewfiles|\/theme\//i
 
 export function isSubmissionFileHref(href: string): boolean {
   if (!href || href.startsWith('javascript:') || href.startsWith('#')) return false
@@ -16,9 +18,25 @@ export function isSubmissionFileHref(href: string): boolean {
     const url = new URL(href, location.href)
     if (url.origin !== location.origin) return false
     const haystack = `${url.pathname}${url.search}`
+    if (NON_SUBMISSION_PLUGINFILE.test(haystack)) return false
     return PLUGINFILE_HINT.test(haystack) || FILE_AREA_HINT.test(haystack)
   } catch {
     return false
+  }
+}
+
+/** Higher = more likely to be the student submission the grader wants. */
+export function submissionLinkPriority(href: string): number {
+  try {
+    const url = new URL(href, location.href)
+    const haystack = `${url.pathname}${url.search}`
+    if (/assignsubmission_file|submission_files/i.test(haystack)) return 100
+    if (/assignfeedback_file/i.test(haystack)) return 40
+    if (/introattachment/i.test(haystack)) return 20
+    if (PLUGINFILE_HINT.test(haystack)) return 10
+    return 0
+  } catch {
+    return 0
   }
 }
 

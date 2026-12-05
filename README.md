@@ -5,9 +5,11 @@ Chrome extension that opens a **side panel** while you grade Moodle assignments 
 Supported:
 
 - Images (PNG, JPEG, GIF, WebP, …) with zoom / fit / fullscreen
-- PDF
+- PDF (rendered with PDF.js in the side panel)
+- Word `.docx`
 - CSV / TSV (table preview)
-- Excel `.xlsx` (first sheet, first ~200 rows)
+- Excel `.xlsx` / `.xls` (first sheet, first ~200 rows)
+- Text / code files (`.txt`, `.md`, `.json`, `.py`, …)
 
 Files are fetched with your Moodle session and rendered **locally**. Nothing is uploaded to a third-party server.
 
@@ -36,7 +38,10 @@ npm run build
 
 ## Performance
 
-Preview starts from a **same-origin prefetch** on the Moodle page (fastest cookie path), then the side panel claims the cached bytes from the service worker so it does not re-download when possible.
+- Side panel loads PDF/Word/Excel engines **only when needed** (image/text open stays light)
+- Background fetch is keyed by file URL, reused across claims, and **aborted** when you switch students
+- PDF pages render **lazily** as you scroll (first page paints immediately)
+- Claim path transfers raw bytes (no base64 encode/decode)
 
 ## Development
 

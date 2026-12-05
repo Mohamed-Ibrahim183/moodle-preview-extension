@@ -2,14 +2,23 @@ import { getHostConfig } from '../lib/host'
 import { detectPreviewKind } from '../lib/mime'
 import { getSettings } from '../lib/settings'
 import type { ExtensionMessage, ExtensionResponse } from '../lib/types'
-import { detectSubmissionLinks, type DetectedLink } from './linkDetect'
+import {
+  createAutoPreviewState,
+  decideAutoPreview,
+  type AutoPreviewState,
+} from './autoPreview'
+import {
+  detectSubmissionLinks,
+  submissionLinkPriority,
+  type DetectedLink,
+} from './linkDetect'
 
 const BUTTON_ATTR = 'data-msp-preview'
 const STYLE_ID = 'msp-preview-styles'
 const DEBOUNCE_MS = 150
 
 let decorateTimer: number | undefined
-let lastAutoKey = ''
+let autoPreviewState: AutoPreviewState = createAutoPreviewState()
 let autoPreviewEnabled = false
 let stopped = false
 
@@ -139,10 +148,13 @@ function maybeAutoPreview(): void {
   const primary = pickPrimarySubmission(detectSubmissionLinks(document))
   if (!primary) return
 
-  const studentKey = detectStudentKey()
-  const autoKey = `${studentKey}::${primary.url}`
-  if (autoKey === lastAutoKey) return
-  lastAutoKey = autoKey
+  const decision = decideAutoPreview(
+    autoPreviewState,
+    detectStudentKey(),
+    primary.url,
+  )
+  autoPreviewState = decision.state
+  if (!decision.preview) return
   void requestPreview(primary.url, primary.filename)
 }
 
@@ -153,23 +165,37 @@ function pickPrimarySubmission(links: DetectedLink[]): DetectedLink | null {
 }
 
 function scoreLink(link: DetectedLink): number {
+  const areaBoost = submissionLinkPriority(link.url)
   const kind = detectPreviewKind(link.filename)
+  let kindScore = 0
   switch (kind) {
-    case 'image':
-      return 40
     case 'pdf':
-      return 35
+      kindScore = 50
+      break
+    case 'docx':
+      kindScore = 45
+      break
     case 'xlsx':
-      return 25
+      kindScore = 40
+      break
+    case 'image':
+      kindScore = 35
+      break
     case 'csv':
-      return 20
+      kindScore = 30
+      break
+    case 'text':
+      kindScore = 25
+      break
     case 'unsupported':
-      return 0
+      kindScore = 0
+      break
     default: {
       const _exhaustive: never = kind
-      return Number(_exhaustive)
+      kindScore = Number(_exhaustive)
     }
   }
+  return areaBoost + kindScore
 }
 
 function detectStudentKey(): string {

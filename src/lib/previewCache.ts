@@ -1,4 +1,4 @@
-import { base64ToUint8, uint8ToBase64 } from './binary'
+import { toStandaloneArrayBuffer } from './binary'
 import type { ClaimablePreview, PreviewKind } from './types'
 
 export interface MemoryPreview {
@@ -10,50 +10,84 @@ export interface MemoryPreview {
   bytes: Uint8Array
 }
 
-const memory = new Map<string, MemoryPreview>()
-const inflight = new Map<string, Promise<MemoryPreview>>()
+interface InflightEntry {
+  promise: Promise<MemoryPreview>
+  controller: AbortController
+}
 
-export function makeCacheKey(url: string, updatedAt: number): string {
-  return `${url}::${updatedAt}`
+const MAX_MEMORY_ENTRIES = 3
+
+const memory = new Map<string, MemoryPreview>()
+const inflight = new Map<string, InflightEntry>()
+
+/** Stable key so the same Moodle file is fetched once and reused. */
+export function makeCacheKey(url: string): string {
+  return url
 }
 
 export function putMemoryPreview(cacheKey: string, preview: MemoryPreview): void {
+  if (memory.has(cacheKey)) memory.delete(cacheKey)
   memory.set(cacheKey, preview)
+  trimMemory()
 }
 
 export function getMemoryPreview(cacheKey: string): MemoryPreview | undefined {
-  return memory.get(cacheKey)
+  const mem = memory.get(cacheKey)
+  if (!mem) return undefined
+  // Refresh LRU position (Map insertion order).
+  memory.delete(cacheKey)
+  memory.set(cacheKey, mem)
+  return mem
 }
 
-export function setInflight(
+export function ensurePreviewFetch(
   cacheKey: string,
-  promise: Promise<MemoryPreview>,
+  start: (signal: AbortSignal) => Promise<MemoryPreview>,
 ): Promise<MemoryPreview> {
-  const tracked = promise
+  const cached = getMemoryPreview(cacheKey)
+  if (cached) return Promise.resolve(cached)
+
+  const existing = inflight.get(cacheKey)
+  if (existing) return existing.promise
+
+  abortOtherInflight(cacheKey)
+
+  const controller = new AbortController()
+  const tracked = start(controller.signal)
     .then((preview) => {
       putMemoryPreview(cacheKey, preview)
       return preview
     })
     .finally(() => {
-      inflight.delete(cacheKey)
+      const current = inflight.get(cacheKey)
+      if (current?.controller === controller) inflight.delete(cacheKey)
     })
-  inflight.set(cacheKey, tracked)
+
+  inflight.set(cacheKey, { promise: tracked, controller })
   return tracked
 }
 
 export function getInflight(cacheKey: string): Promise<MemoryPreview> | undefined {
-  return inflight.get(cacheKey)
+  return inflight.get(cacheKey)?.promise
+}
+
+export function abortOtherInflight(keepCacheKey?: string): void {
+  for (const [key, entry] of inflight) {
+    if (keepCacheKey && key === keepCacheKey) continue
+    entry.controller.abort()
+    inflight.delete(key)
+  }
 }
 
 export async function claimMemoryPreview(
   cacheKey: string,
 ): Promise<ClaimablePreview | undefined> {
-  const mem = memory.get(cacheKey)
+  const mem = getMemoryPreview(cacheKey)
   if (mem && mem.bytes.byteLength === mem.byteLength) {
     return toClaimable(mem)
   }
 
-  const pending = inflight.get(cacheKey)
+  const pending = inflight.get(cacheKey)?.promise
   if (!pending) return undefined
 
   try {
@@ -66,7 +100,7 @@ export async function claimMemoryPreview(
 }
 
 export function claimableToMemory(claimable: ClaimablePreview): MemoryPreview {
-  const bytes = base64ToUint8(claimable.base64)
+  const bytes = new Uint8Array(claimable.buffer)
   return {
     url: claimable.url,
     filename: claimable.filename,
@@ -84,8 +118,27 @@ function toClaimable(preview: MemoryPreview): ClaimablePreview {
     contentType: preview.contentType,
     byteLength: preview.byteLength,
     kind: preview.kind,
-    base64: uint8ToBase64(preview.bytes),
+    buffer: toStandaloneArrayBuffer(preview.bytes),
   }
+}
+
+function trimMemory(): void {
+  while (memory.size > MAX_MEMORY_ENTRIES) {
+    const oldest = memory.keys().next().value
+    if (oldest === undefined) break
+    memory.delete(oldest)
+  }
+}
+
+/** Test helpers */
+export function _resetPreviewCacheForTests(): void {
+  memory.clear()
+  for (const entry of inflight.values()) entry.controller.abort()
+  inflight.clear()
+}
+
+export function _memorySizeForTests(): number {
+  return memory.size
 }
 
 /** Remove leftover preview byte blobs from older builds that filled session quota. */

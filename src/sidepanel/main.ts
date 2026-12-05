@@ -33,6 +33,9 @@ let currentUrl = ''
 let currentRender: RenderResult | undefined
 let themePref: ThemePreference = 'system'
 let autoPreviewEnabled = false
+/** Bumps on every preview request so older in-flight loads cannot paint. */
+let renderGeneration = 0
+let renderAbort: AbortController | undefined
 
 interface LoadingUi {
   root: HTMLElement
@@ -183,6 +186,11 @@ async function loadPendingPreview(): Promise<void> {
 }
 
 async function renderFile(url: string, filename: string, cacheKey?: string): Promise<void> {
+  const generation = ++renderGeneration
+  renderAbort?.abort()
+  renderAbort = new AbortController()
+  const { signal } = renderAbort
+
   cleanupCurrent?.()
   cleanupCurrent = undefined
   currentRender = undefined
@@ -198,15 +206,26 @@ async function renderFile(url: string, filename: string, cacheKey?: string): Pro
   previewRoot.replaceChildren(loading.root)
 
   try {
-    const fetched = await obtainFile(url, filename, cacheKey, (progress) => {
-      updateLoadingUi(loading, progress)
-    })
+    const isCurrent = () => generation === renderGeneration && !signal.aborted
+    const fetched = await obtainFile(
+      url,
+      filename,
+      cacheKey,
+      (progress) => {
+        if (!isCurrent()) return
+        updateLoadingUi(loading, progress)
+      },
+      isCurrent,
+      signal,
+    )
+    if (!isCurrent()) return
+
     fileNameEl.textContent = fetched.filename
     fileKindEl.textContent = kindLabel(fetched.kind, fetched.byteLength)
 
     if (fetched.kind === 'unsupported') {
       showError(
-        'This file type is not supported yet. Supported: images, PDF, CSV, Excel (.xlsx).',
+        'This file type is not supported yet. Supported: images, PDF, Word (.docx), Excel, CSV, and text/code files.',
       )
       statusLine.textContent = 'Unsupported type'
       return
@@ -224,13 +243,27 @@ async function renderFile(url: string, filename: string, cacheKey?: string): Pro
     })
 
     previewRoot.replaceChildren()
-    currentRender = await renderPreview(fetched.kind, previewRoot, fetched.blob, fetched.filename)
+    currentRender = await renderPreview(
+      fetched.kind,
+      previewRoot,
+      fetched.blob,
+      fetched.filename,
+      signal,
+    )
+    if (!isCurrent()) {
+      currentRender.cleanup()
+      currentRender = undefined
+      return
+    }
     cleanupCurrent = currentRender.cleanup
     toolbar.hidden = false
     setImageButtonsEnabled(Boolean(currentRender.imageControls))
     statusLine.textContent = 'Preview ready · local only'
     void chrome.action.setBadgeText({ text: '' })
   } catch (error) {
+    if (!isCurrentGeneration(generation) || signal.aborted) return
+    if (error instanceof Error && error.message === 'Preview superseded') return
+    if (error instanceof DOMException && error.name === 'AbortError') return
     const message = error instanceof Error ? error.message : 'Preview failed'
     showError(message)
     statusLine.textContent = 'Preview failed'
@@ -239,15 +272,21 @@ async function renderFile(url: string, filename: string, cacheKey?: string): Pro
   }
 }
 
+function isCurrentGeneration(generation: number): boolean {
+  return generation === renderGeneration
+}
+
 async function obtainFile(
   url: string,
   filename: string,
   cacheKey: string | undefined,
   onProgress: (progress: FetchProgress) => void,
+  isCurrent: () => boolean = () => true,
+  signal?: AbortSignal,
 ): Promise<FetchedFile> {
   if (cacheKey) {
     onProgress({ loaded: 0, total: null, ratio: null })
-    const cached = await waitForCachedPreview(cacheKey, onProgress)
+    const cached = await waitForCachedPreview(cacheKey, onProgress, isCurrent)
     if (cached) {
       onProgress({
         loaded: cached.byteLength,
@@ -257,19 +296,24 @@ async function obtainFile(
       return cached
     }
   }
-  return fetchSubmissionFile(url, filename, onProgress)
+  if (!isCurrent()) {
+    throw new Error('Preview superseded')
+  }
+  return fetchSubmissionFile(url, filename, onProgress, signal)
 }
 
 async function waitForCachedPreview(
   cacheKey: string,
   onProgress: (progress: FetchProgress) => void,
+  isCurrent: () => boolean = () => true,
 ): Promise<FetchedFile | null> {
   const started = Date.now()
   while (Date.now() - started < 4000) {
+    if (!isCurrent()) return null
     const message: ExtensionMessage = { type: 'CLAIM_PREVIEW', cacheKey }
     try {
       const response = (await chrome.runtime.sendMessage(message)) as ExtensionResponse
-      if (response?.ok && response.preview?.base64) {
+      if (response?.ok && response.preview?.buffer) {
         const memory = claimableToMemory(response.preview)
         if (memory.bytes.byteLength !== memory.byteLength || memory.byteLength <= 0) {
           return null
@@ -280,7 +324,7 @@ async function waitForCachedPreview(
       return null
     }
     onProgress({ loaded: 0, total: null, ratio: null })
-    await sleep(150)
+    await sleep(80)
   }
   return null
 }
@@ -373,7 +417,11 @@ function kindLabel(kind: PreviewKind, bytes: number): string {
     case 'csv':
       return `CSV · ${size}`
     case 'xlsx':
-      return `Excel · ${size}`
+      return `Spreadsheet · ${size}`
+    case 'docx':
+      return `Word · ${size}`
+    case 'text':
+      return `Text · ${size}`
     case 'unsupported':
       return `Unsupported · ${size}`
     default: {

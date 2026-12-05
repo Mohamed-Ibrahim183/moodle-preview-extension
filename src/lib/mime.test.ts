@@ -16,18 +16,23 @@ describe('detectPreviewKind', () => {
     expect(detectPreviewKind('brief.pdf')).toBe('pdf')
     expect(detectPreviewKind('data.csv')).toBe('csv')
     expect(detectPreviewKind('marks.xlsx')).toBe('xlsx')
-    expect(detectPreviewKind('essay.docx')).toBe('unsupported')
-    expect(detectPreviewKind('legacy.xls')).toBe('unsupported')
+    expect(detectPreviewKind('legacy.xls')).toBe('xlsx')
+    expect(detectPreviewKind('essay.docx')).toBe('docx')
+    expect(detectPreviewKind('notes.txt')).toBe('text')
+    expect(detectPreviewKind('main.py')).toBe('text')
+    expect(detectPreviewKind('slides.pptx')).toBe('unsupported')
   })
 
   it('falls back to content-type', () => {
     expect(detectPreviewKind('download', 'application/pdf')).toBe('pdf')
     expect(detectPreviewKind('download', 'image/jpeg')).toBe('image')
+    expect(detectPreviewKind('download', 'text/plain')).toBe('text')
   })
 
   it('rejects HTML/SVG even when named like a previewable file', () => {
     expect(detectPreviewKind('evil.pdf', 'text/html')).toBe('unsupported')
     expect(detectPreviewKind('pic.png', 'image/svg+xml')).toBe('unsupported')
+    expect(detectPreviewKind('page.html')).toBe('text')
   })
 })
 

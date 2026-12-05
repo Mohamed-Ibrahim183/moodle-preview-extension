@@ -1,9 +1,49 @@
 import type { PreviewKind } from './types'
 
-const IMAGE_EXT = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp'])
+const IMAGE_EXT = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'tif', 'tiff', 'avif'])
 const PDF_EXT = new Set(['pdf'])
 const CSV_EXT = new Set(['csv', 'tsv'])
-const XLSX_EXT = new Set(['xlsx'])
+const XLSX_EXT = new Set(['xlsx', 'xls', 'xlsm', 'ods'])
+const DOCX_EXT = new Set(['docx'])
+const TEXT_EXT = new Set([
+  'txt',
+  'md',
+  'markdown',
+  'log',
+  'json',
+  'xml',
+  'html',
+  'htm',
+  'css',
+  'js',
+  'ts',
+  'py',
+  'java',
+  'c',
+  'cpp',
+  'h',
+  'hpp',
+  'cs',
+  'rb',
+  'go',
+  'rs',
+  'sql',
+  'yaml',
+  'yml',
+  'toml',
+  'ini',
+  'cfg',
+  'conf',
+  'r',
+  'm',
+  'swift',
+  'kt',
+  'sh',
+  'bat',
+  'ps1',
+  'tex',
+  'rtf',
+])
 
 export function extensionOf(filenameOrUrl: string): string {
   const cleaned = filenameOrUrl.split('?')[0]?.split('#')[0] ?? ''
@@ -32,21 +72,48 @@ export function detectPreviewKind(
   const ext = extensionOf(filename)
 
   // Prefer MIME when it clearly conflicts with a dangerous mismatch (e.g. HTML labeled .pdf)
-  if (mime === 'text/html' || mime === 'application/xhtml+xml' || mime === 'image/svg+xml') {
+  if (mime === 'image/svg+xml') {
+    return 'unsupported'
+  }
+  // HTML/XHTML named as PDF/image must stay blocked; plain .html/.htm files use text preview.
+  if (
+    (mime === 'text/html' || mime === 'application/xhtml+xml') &&
+    !TEXT_EXT.has(ext)
+  ) {
     return 'unsupported'
   }
 
   if (mime.startsWith('image/') && mime !== 'image/svg+xml') return 'image'
   if (mime === 'application/pdf') return 'pdf'
   if (mime === 'text/csv' || mime === 'text/tab-separated-values') return 'csv'
-  if (mime === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet') {
+  if (
+    mime === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' ||
+    mime === 'application/vnd.ms-excel' ||
+    mime === 'application/vnd.oasis.opendocument.spreadsheet'
+  ) {
     return 'xlsx'
+  }
+  if (
+    mime ===
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+  ) {
+    return 'docx'
+  }
+  if (
+    mime.startsWith('text/') ||
+    mime === 'application/json' ||
+    mime === 'application/xml' ||
+    mime === 'application/javascript'
+  ) {
+    return 'text'
   }
 
   if (IMAGE_EXT.has(ext)) return 'image'
   if (PDF_EXT.has(ext)) return 'pdf'
   if (CSV_EXT.has(ext)) return 'csv'
   if (XLSX_EXT.has(ext)) return 'xlsx'
+  if (DOCX_EXT.has(ext)) return 'docx'
+  if (TEXT_EXT.has(ext)) return 'text'
 
   return 'unsupported'
 }

@@ -1,4 +1,11 @@
-export type PreviewKind = 'image' | 'pdf' | 'csv' | 'xlsx' | 'unsupported'
+export type PreviewKind =
+  | 'image'
+  | 'pdf'
+  | 'csv'
+  | 'xlsx'
+  | 'docx'
+  | 'text'
+  | 'unsupported'
 
 export type ThemePreference = 'light' | 'dark' | 'system'
 
@@ -29,7 +36,8 @@ export interface ClaimablePreview {
   contentType: string | null
   byteLength: number
   kind: PreviewKind
-  base64: string
+  /** Structured-clone transfer; avoids base64 encode/decode CPU and size bloat. */
+  buffer: ArrayBuffer
 }
 
 export const STORAGE_KEYS = {

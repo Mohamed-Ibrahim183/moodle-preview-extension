@@ -24,8 +24,9 @@ export async function fetchSubmissionFile(
   url: string,
   preferredFilename?: string,
   onProgress?: FetchProgressCallback,
+  signal?: AbortSignal,
 ): Promise<FetchedFile> {
-  const preview = await fetchToMemoryPreview(url, preferredFilename, onProgress)
+  const preview = await fetchToMemoryPreview(url, preferredFilename, onProgress, signal)
   return memoryToFetched(preview)
 }
 
@@ -33,12 +34,15 @@ export async function fetchToMemoryPreview(
   url: string,
   preferredFilename?: string,
   onProgress?: FetchProgressCallback,
+  signal?: AbortSignal,
 ): Promise<MemoryPreview> {
   await assertAllowedSubmissionUrl(url)
+  assertNotAborted(signal)
 
   const response = await fetch(url, {
     credentials: 'include',
     redirect: 'follow',
+    signal,
   })
 
   if (!response.ok) {
@@ -62,7 +66,13 @@ export async function fetchToMemoryPreview(
 
   onProgress?.({ loaded: 0, total, ratio: total ? 0 : null })
 
-  const bytes = await readBodyWithLimit(response, MAX_PREVIEW_BYTES, total, onProgress)
+  const bytes = await readBodyWithLimit(
+    response,
+    MAX_PREVIEW_BYTES,
+    total,
+    onProgress,
+    signal,
+  )
   const contentType = response.headers.get('content-type')
   const disposition = response.headers.get('content-disposition')
   const filename =
@@ -112,8 +122,10 @@ async function readBodyWithLimit(
   maxBytes: number,
   knownTotal: number | null,
   onProgress?: FetchProgressCallback,
+  signal?: AbortSignal,
 ): Promise<Uint8Array> {
   if (!response.body) {
+    assertNotAborted(signal)
     const buffer = await response.arrayBuffer()
     if (buffer.byteLength > maxBytes) throw new Error(sizeLimitMessage())
     onProgress?.({
@@ -128,21 +140,27 @@ async function readBodyWithLimit(
   const chunks: Uint8Array[] = []
   let loaded = 0
 
-  while (true) {
-    const { done, value } = await reader.read()
-    if (done) break
-    if (!value) continue
-    loaded += value.byteLength
-    if (loaded > maxBytes) {
-      await reader.cancel()
-      throw new Error(sizeLimitMessage())
+  try {
+    while (true) {
+      assertNotAborted(signal)
+      const { done, value } = await reader.read()
+      if (done) break
+      if (!value) continue
+      loaded += value.byteLength
+      if (loaded > maxBytes) {
+        await reader.cancel()
+        throw new Error(sizeLimitMessage())
+      }
+      chunks.push(value)
+      onProgress?.({
+        loaded,
+        total: knownTotal,
+        ratio: knownTotal ? Math.min(1, loaded / knownTotal) : null,
+      })
     }
-    chunks.push(value)
-    onProgress?.({
-      loaded,
-      total: knownTotal,
-      ratio: knownTotal ? Math.min(1, loaded / knownTotal) : null,
-    })
+  } catch (error) {
+    await reader.cancel().catch(() => undefined)
+    throw error
   }
 
   const out = new Uint8Array(loaded)
@@ -152,6 +170,12 @@ async function readBodyWithLimit(
     offset += chunk.byteLength
   }
   return out
+}
+
+function assertNotAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) {
+    throw new DOMException('Download aborted', 'AbortError')
+  }
 }
 
 function filenameFromContentDisposition(header: string | null): string | null {
@@ -201,5 +225,12 @@ function mimeForPreview(
       'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
     )
   }
+  if (kind === 'docx') {
+    return (
+      header ||
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+    )
+  }
+  if (kind === 'text') return header || 'text/plain'
   return header || 'application/octet-stream'
 }

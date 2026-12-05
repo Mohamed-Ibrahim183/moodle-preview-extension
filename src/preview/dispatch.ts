@@ -1,31 +1,49 @@
 import type { PreviewKind } from '../lib/types'
 import { renderCsvPreview } from './csv'
 import { renderImagePreview, type ImagePreviewControls } from './image'
-import { renderPdfPreview } from './pdf'
-import { renderXlsxPreview } from './xlsx'
+import { renderTextPreview } from './text'
 
 export interface RenderResult {
   cleanup: () => void
   imageControls?: ImagePreviewControls
 }
 
+/**
+ * Heavy previewers (PDF.js, Mammoth, SheetJS) are loaded on demand so opening
+ * the side panel for an image/text file does not parse ~2MB of unused JS.
+ */
 export async function renderPreview(
   kind: PreviewKind,
   container: HTMLElement,
   blob: Blob,
   filename: string,
+  signal?: AbortSignal,
 ): Promise<RenderResult> {
+  if (signal?.aborted) {
+    throw new DOMException('Preview aborted', 'AbortError')
+  }
+
   switch (kind) {
     case 'image': {
       const result = renderImagePreview(container, blob, filename)
       return { cleanup: result.cleanup, imageControls: result.controls }
     }
-    case 'pdf':
-      return { cleanup: await renderPdfPreview(container, blob, filename) }
+    case 'pdf': {
+      const { renderPdfPreview } = await import('./pdf')
+      return { cleanup: await renderPdfPreview(container, blob, filename, signal) }
+    }
     case 'csv':
       return { cleanup: await renderCsvPreview(container, blob, filename) }
-    case 'xlsx':
+    case 'xlsx': {
+      const { renderXlsxPreview } = await import('./xlsx')
       return { cleanup: await renderXlsxPreview(container, blob, filename) }
+    }
+    case 'docx': {
+      const { renderDocxPreview } = await import('./docx')
+      return { cleanup: await renderDocxPreview(container, blob, filename, signal) }
+    }
+    case 'text':
+      return { cleanup: await renderTextPreview(container, blob, filename) }
     case 'unsupported': {
       const el = document.createElement('div')
       el.className = 'msp-error'

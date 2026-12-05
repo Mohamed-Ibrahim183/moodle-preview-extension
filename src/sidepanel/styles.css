@@ -243,12 +243,80 @@ body {
   transition: transform 0.08s ease-out;
 }
 
-.msp-pdf {
-  display: block;
+.msp-pdf-pages {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
   width: 100%;
-  min-height: 70vh;
-  border: 0;
-  background: #525659;
+  align-items: center;
+}
+
+.msp-pdf-slot {
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  max-width: 100%;
+  background: color-mix(in srgb, #525659 35%, transparent);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 18%);
+}
+
+.msp-pdf-page {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  background: #fff;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 25%);
+}
+
+.msp-text {
+  margin: 0;
+  padding: 0.75rem;
+  width: 100%;
+  max-height: min(75vh, 900px);
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  line-height: 1.45;
+  background: color-mix(in srgb, var(--bg) 88%, var(--border));
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+.msp-docx {
+  width: 100%;
+  max-width: 52rem;
+  padding: 0.75rem 1rem;
+  background: #fff;
+  color: #1a1a1a;
+  border-radius: 4px;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 18%);
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
+.msp-docx h1,
+.msp-docx h2,
+.msp-docx h3 {
+  line-height: 1.25;
+}
+
+.msp-docx img {
+  max-width: 100%;
+  height: auto;
+}
+
+.msp-docx table {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 0.5rem 0;
+}
+
+.msp-docx th,
+.msp-docx td {
+  border: 1px solid #ccc;
+  padding: 0.25rem 0.4rem;
 }
 
 .msp-table {
