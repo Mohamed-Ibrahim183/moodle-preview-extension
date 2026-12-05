@@ -5,17 +5,19 @@ export default defineManifest({
   name: 'Moodle Submission Preview',
   description:
     'Preview Moodle assignment submissions (images, PDF, CSV, Excel) in a side panel while grading—no manual download.',
-  version: '1.0.0',
+  version: '1.1.0',
   action: {
     default_title: 'Moodle Submission Preview',
     default_icon: {
       '16': 'icons/icon16.png',
+      '32': 'icons/icon32.png',
       '48': 'icons/icon48.png',
       '128': 'icons/icon128.png',
     },
   },
   icons: {
     '16': 'icons/icon16.png',
+    '32': 'icons/icon32.png',
     '48': 'icons/icon48.png',
     '128': 'icons/icon128.png',
   },

@@ -1,4 +1,11 @@
+import { fetchToMemoryPreview } from './lib/fetchFile'
 import { getHostConfig } from './lib/host'
+import {
+  getInflight,
+  makeCacheKey,
+  persistPreview,
+  setInflight,
+} from './lib/previewCache'
 import { assertAllowedSubmissionUrl } from './lib/validateUrl'
 import {
   STORAGE_KEYS,
@@ -49,11 +56,12 @@ async function handleMessage(
       }
 
       const tabId = sender.tab?.id
-      // Open before any await so the user gesture from the Preview click remains valid.
       openSidePanelSync(sender)
 
       await assertAllowedSubmissionUrl(message.file.url)
 
+      const updatedAt = Date.now()
+      const cacheKey = makeCacheKey(message.file.url, updatedAt)
       const file: SubmissionFile = {
         url: message.file.url,
         filename:
@@ -62,7 +70,20 @@ async function handleMessage(
             : 'submission',
         sourceTabId: tabId,
       }
-      await queuePreview(file)
+
+      if (!getInflight(cacheKey)) {
+        void setInflight(
+          cacheKey,
+          fetchToMemoryPreview(file.url, file.filename).then(async (preview) => {
+            await persistPreview(cacheKey, preview)
+            return preview
+          }),
+        )
+      }
+
+      await queuePreview(file, cacheKey, updatedAt)
+      void chrome.action.setBadgeBackgroundColor({ color: '#1f4b7a' })
+      void chrome.action.setBadgeText({ text: '•' })
       return { ok: true }
     }
     default: {
@@ -72,10 +93,15 @@ async function handleMessage(
   }
 }
 
-async function queuePreview(file: SubmissionFile): Promise<void> {
+async function queuePreview(
+  file: SubmissionFile,
+  cacheKey: string,
+  updatedAt: number,
+): Promise<void> {
   const pending: PendingPreview = {
     file,
-    updatedAt: Date.now(),
+    updatedAt,
+    cacheKey,
   }
   await chrome.storage.session.set({ [STORAGE_KEYS.pendingPreview]: pending })
 }
@@ -83,10 +109,12 @@ async function queuePreview(file: SubmissionFile): Promise<void> {
 function openSidePanelSync(sender: chrome.runtime.MessageSender): void {
   const tabId = sender.tab?.id
   if (typeof tabId === 'number') {
-    void chrome.sidePanel.open({ tabId })
+    void chrome.sidePanel.open({ tabId }).catch(() => undefined)
     return
   }
   void chrome.tabs.query({ active: true, currentWindow: true }).then(([active]) => {
-    if (active?.id != null) void chrome.sidePanel.open({ tabId: active.id })
+    if (active?.id != null) {
+      void chrome.sidePanel.open({ tabId: active.id }).catch(() => undefined)
+    }
   })
 }

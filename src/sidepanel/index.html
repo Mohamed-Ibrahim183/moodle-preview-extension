@@ -8,11 +8,17 @@
   </head>
   <body>
     <header class="msp-header">
-      <div>
-        <h1>Submission Preview</h1>
-        <p class="msp-muted" id="statusLine">Waiting for a file…</p>
+      <div class="msp-brand">
+        <img class="msp-logo" src="/icons/icon48.png" alt="" width="28" height="28" />
+        <div>
+          <h1>Submission Preview</h1>
+          <p class="msp-muted" id="statusLine">Waiting for a file…</p>
+        </div>
       </div>
-      <button type="button" class="msp-link-button" id="openOptionsHeader">Options</button>
+      <div class="msp-header-actions">
+        <button type="button" class="msp-icon-btn" id="themeToggle" title="Toggle theme">Theme</button>
+        <button type="button" class="msp-link-button" id="openOptionsHeader">Options</button>
+      </div>
     </header>
 
     <section id="setupBanner" class="msp-banner" hidden>
@@ -23,14 +29,26 @@
     </section>
 
     <section id="meta" class="msp-meta" hidden>
-      <div id="fileName" class="msp-filename"></div>
-      <div id="fileKind" class="msp-muted"></div>
+      <div class="msp-meta-top">
+        <div>
+          <div id="fileName" class="msp-filename"></div>
+          <div id="fileKind" class="msp-muted"></div>
+        </div>
+        <div class="msp-toolbar" id="toolbar" hidden>
+          <button type="button" class="msp-icon-btn" id="zoomOut" title="Zoom out (−)">−</button>
+          <button type="button" class="msp-icon-btn" id="zoomIn" title="Zoom in (+)">+</button>
+          <button type="button" class="msp-icon-btn" id="zoomFit" title="Fit width">Fit</button>
+          <button type="button" class="msp-icon-btn" id="fullscreenBtn" title="Fullscreen (F)">Full</button>
+          <button type="button" class="msp-icon-btn" id="openOriginal" title="Open Moodle file">Open</button>
+        </div>
+      </div>
     </section>
 
     <main id="previewRoot" class="msp-preview-root" aria-live="polite">
       <p class="msp-empty">
-        Click <strong>Preview</strong> next to a student submission on a Moodle grading page.
-        Files are fetched with your Moodle session and rendered locally—nothing is uploaded.
+        Click <strong>Preview</strong> next to a student submission on a Moodle grading page, or enable
+        <strong>Auto Preview</strong> in Options.
+        Files stay in your Moodle session and render locally.
       </p>
     </main>
 

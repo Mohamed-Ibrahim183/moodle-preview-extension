@@ -1,4 +1,5 @@
-:root {
+:root,
+[data-theme='light'] {
   color-scheme: light;
   --bg: #eef2f6;
   --ink: #1c2430;
@@ -11,6 +12,18 @@
   --font: "Segoe UI", "Candara", "Gill Sans", sans-serif;
 }
 
+[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #121820;
+  --ink: #e8eef6;
+  --muted: #9aa7b8;
+  --accent: #7eb6ef;
+  --surface: #1a222d;
+  --border: #2d3a4a;
+  --ok: #7dcea0;
+  --bad: #ffb4b4;
+}
+
 * {
   box-sizing: border-box;
 }
@@ -21,8 +34,8 @@ body {
   font-family: var(--font);
   color: var(--ink);
   background:
-    radial-gradient(circle at 10% 0%, #d5e5f4 0, transparent 35%),
-    linear-gradient(160deg, #f3f6fa, #e4ebf3);
+    radial-gradient(circle at 10% 0%, color-mix(in srgb, var(--accent) 22%, transparent) 0, transparent 35%),
+    linear-gradient(160deg, color-mix(in srgb, var(--surface) 80%, var(--bg)), var(--bg));
 }
 
 .msp-options {
@@ -30,6 +43,17 @@ body {
   margin: 2rem auto;
   display: grid;
   gap: 1rem;
+}
+
+.msp-options-header {
+  display: flex;
+  gap: 0.9rem;
+  align-items: flex-start;
+}
+
+.msp-logo {
+  border-radius: 12px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 12%);
 }
 
 .msp-eyebrow {
@@ -47,6 +71,11 @@ h1 {
   letter-spacing: -0.03em;
 }
 
+h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+
 .msp-lead {
   margin: 0;
   color: var(--muted);
@@ -60,7 +89,6 @@ h1 {
   padding: 1rem 1.1rem;
   display: grid;
   gap: 0.55rem;
-  box-shadow: 0 10px 30px rgb(40 30 10 / 4%);
 }
 
 label {
@@ -68,19 +96,36 @@ label {
   font-size: 0.9rem;
 }
 
-input[type='url'] {
+input[type='url'],
+select {
   width: 100%;
   padding: 0.65rem 0.75rem;
   border: 1px solid var(--border);
   border-radius: 8px;
   font: inherit;
-  background: #fff;
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.msp-check {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.65rem;
+  align-items: start;
+  font-weight: 500;
+}
+
+.msp-check input {
+  margin-top: 0.2rem;
 }
 
 .msp-help {
-  margin: 0;
+  display: block;
+  margin: 0.2rem 0 0;
   color: var(--muted);
   font-size: 0.82rem;
+  font-weight: 400;
+  line-height: 1.4;
 }
 
 .msp-actions {
@@ -96,6 +141,10 @@ button {
   font: inherit;
   font-weight: 600;
   cursor: pointer;
+}
+
+[data-theme='dark'] button[type='submit'] {
+  color: #0f1720;
 }
 
 button:hover {
@@ -116,11 +165,6 @@ button:hover {
   color: var(--bad);
 }
 
-.msp-notes h2 {
-  margin: 0;
-  font-size: 1rem;
-}
-
 .msp-notes ol {
   margin: 0.25rem 0 0.5rem 1.1rem;
   padding: 0;
@@ -135,7 +179,15 @@ button:hover {
   line-height: 1.45;
 }
 
-code {
+code,
+kbd {
   font-family: "Cascadia Mono", Consolas, monospace;
   font-size: 0.85em;
+}
+
+kbd {
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 0.05rem 0.3rem;
+  background: color-mix(in srgb, var(--surface) 70%, var(--border));
 }

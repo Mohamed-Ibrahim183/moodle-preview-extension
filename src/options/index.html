@@ -8,13 +8,16 @@
   </head>
   <body>
     <main class="msp-options">
-      <header>
-        <p class="msp-eyebrow">Moodle Submission Preview</p>
-        <h1>Options</h1>
-        <p class="msp-lead">
-          Configure your Moodle site. The extension requests access only to that origin and keeps
-          student files in your browser session.
-        </p>
+      <header class="msp-options-header">
+        <img class="msp-logo" src="/icons/icon128.png" alt="" width="56" height="56" />
+        <div>
+          <p class="msp-eyebrow">Moodle Submission Preview</p>
+          <h1>Options</h1>
+          <p class="msp-lead">
+            Configure your Moodle site and grading workflow. Student files stay in your browser
+            session.
+          </p>
+        </div>
       </header>
 
       <form id="hostForm" class="msp-card">
@@ -28,7 +31,7 @@
           autocomplete="url"
         />
         <p class="msp-help">
-          Example: <code>https://moodle.example.edu</code> — only the origin is stored (no path).
+          Example: <code>https://e-learning.msa.edu.eg</code> — only the origin is stored.
         </p>
 
         <div class="msp-actions">
@@ -37,18 +40,41 @@
         <p id="formStatus" class="msp-status" role="status" aria-live="polite"></p>
       </form>
 
+      <section class="msp-card">
+        <h2>Preview behavior</h2>
+
+        <label class="msp-check">
+          <input id="autoPreview" type="checkbox" />
+          <span>
+            <strong>Auto Preview</strong>
+            <span class="msp-help">
+              When you open a new student submission, preview the main file automatically. Keep the
+              side panel open for best results (Chrome only opens the panel from a click).
+            </span>
+          </span>
+        </label>
+
+        <label for="themeSelect">Theme</label>
+        <select id="themeSelect">
+          <option value="system">System</option>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+        </select>
+        <p class="msp-help">Also toggle from the side panel header.</p>
+      </section>
+
       <section class="msp-card msp-notes">
         <h2>How to use</h2>
         <ol>
           <li>Save your Moodle URL and approve the permission prompt.</li>
-          <li>Open an assignment grading page on that site.</li>
-          <li>Click <strong>Preview</strong> next to a submission file.</li>
-          <li>Review the file in the Chrome side panel.</li>
+          <li>Reload any open grading tabs.</li>
+          <li>Click <strong>Preview</strong>, or enable Auto Preview.</li>
+          <li>
+            Use toolbar controls: zoom, fit, fullscreen (<kbd>F</kbd>), open original. Zoom with
+            <kbd>Ctrl</kbd> + scroll on images.
+          </li>
         </ol>
-        <p>
-          Supported in v1: images, PDF, CSV, and a simple Excel table. DOCX and ZIP deep preview
-          are not included yet.
-        </p>
+        <p>Supported: images, PDF, CSV, Excel (.xlsx). DOCX/ZIP deep preview are not included yet.</p>
       </section>
     </main>
     <script type="module" src="./main.ts"></script>

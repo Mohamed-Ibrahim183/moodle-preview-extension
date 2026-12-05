@@ -1,4 +1,6 @@
-import { detectPreviewKind, filenameFromUrl } from './mime'
+import { toStandaloneArrayBuffer } from './binary'
+import { detectPreviewKind, extensionOf, filenameFromUrl } from './mime'
+import type { MemoryPreview } from './previewCache'
 import { MAX_PREVIEW_BYTES, type PreviewKind } from './types'
 import { assertAllowedSubmissionUrl } from './validateUrl'
 
@@ -14,6 +16,14 @@ export async function fetchSubmissionFile(
   url: string,
   preferredFilename?: string,
 ): Promise<FetchedFile> {
+  const preview = await fetchToMemoryPreview(url, preferredFilename)
+  return memoryToFetched(preview)
+}
+
+export async function fetchToMemoryPreview(
+  url: string,
+  preferredFilename?: string,
+): Promise<MemoryPreview> {
   await assertAllowedSubmissionUrl(url)
 
   const response = await fetch(url, {
@@ -45,19 +55,31 @@ export async function fetchSubmissionFile(
     preferredFilename ||
     filenameFromContentDisposition(disposition) ||
     filenameFromUrl(url)
-
   const kind = detectPreviewKind(filename, contentType)
-  const mime = contentType?.split(';')[0]?.trim() || fallbackMime(kind)
-  const copy = new Uint8Array(bytes.byteLength)
-  copy.set(bytes)
-  const blob = new Blob([copy], { type: mime })
 
   return {
-    blob,
+    url,
     filename,
     contentType,
-    kind,
     byteLength: bytes.byteLength,
+    kind,
+    bytes,
+  }
+}
+
+export function memoryToFetched(preview: MemoryPreview): FetchedFile {
+  if (preview.bytes.byteLength === 0 || preview.bytes.byteLength !== preview.byteLength) {
+    throw new Error('Cached preview bytes are invalid.')
+  }
+  const mime = mimeForPreview(preview.kind, preview.contentType, preview.filename)
+  const buffer = toStandaloneArrayBuffer(preview.bytes)
+  const blob = new Blob([buffer], { type: mime })
+  return {
+    blob,
+    filename: preview.filename,
+    contentType: preview.contentType,
+    kind: preview.kind,
+    byteLength: blob.size,
   }
 }
 
@@ -115,21 +137,37 @@ function filenameFromContentDisposition(header: string | null): string | null {
   return null
 }
 
-function fallbackMime(kind: PreviewKind): string {
-  switch (kind) {
-    case 'image':
-      return 'application/octet-stream'
-    case 'pdf':
-      return 'application/pdf'
-    case 'csv':
-      return 'text/csv'
-    case 'xlsx':
-      return 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
-    case 'unsupported':
-      return 'application/octet-stream'
-    default: {
-      const _exhaustive: never = kind
-      return String(_exhaustive)
+function mimeForPreview(
+  kind: PreviewKind,
+  contentType: string | null,
+  filename: string,
+): string {
+  const header = contentType?.split(';')[0]?.trim().toLowerCase() ?? ''
+  if (kind === 'image') {
+    if (header.startsWith('image/') && header !== 'image/svg+xml') return header
+    switch (extensionOf(filename)) {
+      case 'png':
+        return 'image/png'
+      case 'jpg':
+      case 'jpeg':
+        return 'image/jpeg'
+      case 'gif':
+        return 'image/gif'
+      case 'webp':
+        return 'image/webp'
+      case 'bmp':
+        return 'image/bmp'
+      default:
+        return 'image/png'
     }
   }
+  if (kind === 'pdf') return 'application/pdf'
+  if (kind === 'csv') return header || 'text/csv'
+  if (kind === 'xlsx') {
+    return (
+      header ||
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    )
+  }
+  return header || 'application/octet-stream'
 }

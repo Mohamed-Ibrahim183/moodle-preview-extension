@@ -1,25 +1,41 @@
 import { getHostConfig } from '../lib/host'
+import { detectPreviewKind } from '../lib/mime'
+import { getSettings } from '../lib/settings'
 import type { ExtensionMessage, ExtensionResponse } from '../lib/types'
-import { detectSubmissionLinks } from './linkDetect'
+import { detectSubmissionLinks, type DetectedLink } from './linkDetect'
 
 const BUTTON_ATTR = 'data-msp-preview'
 const STYLE_ID = 'msp-preview-styles'
 const DEBOUNCE_MS = 150
 
 let decorateTimer: number | undefined
+let lastAutoKey = ''
+let autoPreviewEnabled = false
 
 async function main(): Promise<void> {
   const config = await getHostConfig()
   if (!config) return
   if (location.origin !== config.moodleOrigin) return
 
+  const settings = await getSettings()
+  autoPreviewEnabled = settings.autoPreview
+
   injectStyles()
   decorateLinks()
+  maybeAutoPreview()
+
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== 'sync' || !changes.settings) return
+    const next = changes.settings.newValue as { autoPreview?: boolean } | undefined
+    autoPreviewEnabled = Boolean(next?.autoPreview)
+    if (autoPreviewEnabled) maybeAutoPreview()
+  })
 
   const observer = new MutationObserver(() => {
     window.clearTimeout(decorateTimer)
     decorateTimer = window.setTimeout(() => {
       decorateLinks()
+      maybeAutoPreview()
     }, DEBOUNCE_MS)
   })
   observer.observe(document.documentElement, { childList: true, subtree: true })
@@ -84,6 +100,54 @@ function decorateLinks(): void {
     link.anchor.insertAdjacentElement('afterend', button)
     link.anchor.setAttribute(BUTTON_ATTR, '1')
   }
+}
+
+function maybeAutoPreview(): void {
+  if (!autoPreviewEnabled) return
+  const primary = pickPrimarySubmission(detectSubmissionLinks(document))
+  if (!primary) return
+
+  const studentKey = detectStudentKey()
+  const autoKey = `${studentKey}::${primary.url}`
+  if (autoKey === lastAutoKey) return
+  lastAutoKey = autoKey
+  void requestPreview(primary.url, primary.filename)
+}
+
+function pickPrimarySubmission(links: DetectedLink[]): DetectedLink | null {
+  if (links.length === 0) return null
+  const ranked = [...links].sort((a, b) => scoreLink(b) - scoreLink(a))
+  return ranked[0] ?? null
+}
+
+function scoreLink(link: DetectedLink): number {
+  const kind = detectPreviewKind(link.filename)
+  switch (kind) {
+    case 'image':
+      return 40
+    case 'pdf':
+      return 35
+    case 'xlsx':
+      return 25
+    case 'csv':
+      return 20
+    case 'unsupported':
+      return 0
+    default: {
+      const _exhaustive: never = kind
+      return Number(_exhaustive)
+    }
+  }
+}
+
+function detectStudentKey(): string {
+  const userid = new URL(location.href).searchParams.get('userid')
+  if (userid) return `user:${userid}`
+  const heading =
+    document.querySelector('.userpicture')?.getAttribute('title') ||
+    document.querySelector('.fullnameheader h2, .page-header-headings h1, h2')?.textContent ||
+    ''
+  return `dom:${heading.trim().slice(0, 80)}:${location.pathname}`
 }
 
 async function requestPreview(url: string, filename: string): Promise<void> {

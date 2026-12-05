@@ -4,18 +4,42 @@ import {
   normalizeMoodleOrigin,
   saveHostConfig,
 } from '../lib/host'
-import type { ExtensionMessage } from '../lib/types'
+import { applyTheme, getSettings, saveSettings } from '../lib/settings'
+import type { ExtensionMessage, ThemePreference } from '../lib/types'
 
 const form = document.getElementById('hostForm') as HTMLFormElement
 const input = document.getElementById('moodleOrigin') as HTMLInputElement
 const status = document.getElementById('formStatus') as HTMLParagraphElement
+const autoPreview = document.getElementById('autoPreview') as HTMLInputElement
+const themeSelect = document.getElementById('themeSelect') as HTMLSelectElement
 
 async function boot(): Promise<void> {
-  const config = await getHostConfig()
+  const [config, settings] = await Promise.all([getHostConfig(), getSettings()])
+  applyTheme(settings.theme)
+  autoPreview.checked = settings.autoPreview
+  themeSelect.value = settings.theme
+
   if (config?.moodleOrigin) {
     input.value = config.moodleOrigin
     setStatus(`Configured for ${config.moodleOrigin}`, 'ok')
   }
+
+  autoPreview.addEventListener('change', () => {
+    void saveSettings({ autoPreview: autoPreview.checked }).then(() => {
+      setStatus(
+        autoPreview.checked
+          ? 'Auto Preview enabled. Keep the side panel open while grading.'
+          : 'Auto Preview disabled.',
+        'ok',
+      )
+    })
+  })
+
+  themeSelect.addEventListener('change', () => {
+    const theme = themeSelect.value as ThemePreference
+    applyTheme(theme)
+    void saveSettings({ theme })
+  })
 }
 
 form.addEventListener('submit', (event) => {
@@ -40,7 +64,7 @@ async function save(): Promise<void> {
     void chrome.runtime.sendMessage(message)
 
     setStatus(
-      `Saved ${config.moodleOrigin}. Open a grading page on that site and click Preview.`,
+      `Saved ${config.moodleOrigin}. Reload grading tabs, then use Preview or Auto Preview.`,
       'ok',
     )
   } catch (error) {

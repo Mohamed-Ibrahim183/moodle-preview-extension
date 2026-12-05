@@ -1,7 +1,7 @@
 {
   "name": "moodle-submission-preview",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.1.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -13,6 +13,7 @@
     "@crxjs/vite-plugin": "^2.7.1",
     "@types/chrome": "^0.3.10",
     "happy-dom": "^21.0.4",
+    "sharp": "^0.35.6",
     "typescript": "~7.0.2",
     "vite": "^8.4.0",
     "vitest": "^5.1.2"
