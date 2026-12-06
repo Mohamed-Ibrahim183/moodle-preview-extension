@@ -7,6 +7,7 @@ export type PreviewKind =
   | 'text'
   | 'archive'
   | 'pptx'
+  | 'ipynb'
   | 'unsupported'
 
 export type ThemePreference = 'light' | 'dark' | 'system'
@@ -49,6 +50,8 @@ export interface PendingPreview {
   updatedAt: number
   cacheKey: string
   studentKey?: string
+  studentLabel?: string
+  userid?: string
   cmid?: string
 }
 
@@ -56,6 +59,8 @@ export interface SubmissionListState {
   files: SubmissionFile[]
   activeUrl?: string
   studentKey?: string
+  studentLabel?: string
+  userid?: string
   cmid?: string
   updatedAt: number
 }
@@ -68,6 +73,13 @@ export interface ClaimablePreview {
   kind: PreviewKind
   /** Structured-clone transfer; avoids base64 encode/decode CPU and size bloat. */
   buffer: ArrayBuffer
+}
+
+/** In-flight download progress shared by fetch + CLAIM_PREVIEW responses. */
+export interface FetchProgress {
+  loaded: number
+  total: number | null
+  ratio: number | null
 }
 
 export interface ViewMemoryEntry {
@@ -84,6 +96,7 @@ export const STORAGE_KEYS = {
   settings: 'settings',
   viewMemory: 'viewMemory',
   scratchNotes: 'scratchNotes',
+  reviewedFiles: 'reviewedFiles',
 } as const
 
 export const MAX_PREVIEW_BYTES = 25 * 1024 * 1024
@@ -95,6 +108,8 @@ export type ExtensionMessage =
       type: 'PREVIEW_FILE'
       file: SubmissionFile
       studentKey?: string
+      studentLabel?: string
+      userid?: string
       cmid?: string
       files?: SubmissionFile[]
     }
@@ -103,9 +118,12 @@ export type ExtensionMessage =
       files: SubmissionFile[]
       activeUrl?: string
       studentKey?: string
+      studentLabel?: string
+      userid?: string
       cmid?: string
     }
   | { type: 'PREFETCH_FILES'; files: SubmissionFile[]; studentKey?: string }
+  | { type: 'NAVIGATE_STUDENT'; direction: 'next' | 'prev' }
   | { type: 'OPEN_SIDE_PANEL' }
   | { type: 'HOST_CONFIG_UPDATED' }
   | { type: 'GET_HOST_CONFIG' }
@@ -117,5 +135,8 @@ export type ExtensionResponse =
       ok: true
       hostConfig?: HostConfig
       preview?: ClaimablePreview
+      /** True when a download is in-flight but bytes are not ready yet. */
+      pending?: true
+      progress?: FetchProgress
     }
   | { ok: false; error: string }

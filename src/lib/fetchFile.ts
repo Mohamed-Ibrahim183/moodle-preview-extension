@@ -1,8 +1,14 @@
 import { toStandaloneArrayBuffer } from './binary'
 import { detectPreviewKind, extensionOf, filenameFromUrl } from './mime'
 import type { MemoryPreview } from './previewCache'
-import { MAX_PREVIEW_BYTES, type PreviewKind } from './types'
+import {
+  MAX_PREVIEW_BYTES,
+  type FetchProgress,
+  type PreviewKind,
+} from './types'
 import { assertAllowedSubmissionUrl } from './validateUrl'
+
+export type { FetchProgress }
 
 export interface FetchedFile {
   blob: Blob
@@ -10,12 +16,6 @@ export interface FetchedFile {
   contentType: string | null
   kind: PreviewKind
   byteLength: number
-}
-
-export interface FetchProgress {
-  loaded: number
-  total: number | null
-  ratio: number | null
 }
 
 export type FetchProgressCallback = (progress: FetchProgress) => void
@@ -245,5 +245,6 @@ function mimeForPreview(
     return 'application/zip'
   }
   if (kind === 'text') return header || 'text/plain'
+  if (kind === 'ipynb') return header || 'application/x-ipynb+json'
   return header || 'application/octet-stream'
 }

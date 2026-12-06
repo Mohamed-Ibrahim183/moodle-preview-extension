@@ -7,44 +7,351 @@ const XLSX_EXT = new Set(['xlsx', 'xls', 'xlsm', 'ods'])
 const DOCX_EXT = new Set(['docx'])
 const ARCHIVE_EXT = new Set(['zip', 'rar', '7z'])
 const PPTX_EXT = new Set(['pptx'])
+const IPYNB_EXT = new Set(['ipynb'])
+
+/** Extensionless filenames that are still plain text / source. */
+const TEXT_BASENAME = new Set([
+  'makefile',
+  'gnumakefile',
+  'dockerfile',
+  'containerfile',
+  'gemfile',
+  'rakefile',
+  'procfile',
+  'vagrantfile',
+  'brewfile',
+  'pipfile',
+  'cmakelists.txt',
+  'readme',
+  'license',
+  'licence',
+  'changelog',
+  'authors',
+  'contributors',
+  'copying',
+  'notice',
+  'todo',
+  'gitignore',
+  'gitattributes',
+  'editorconfig',
+  'npmrc',
+  'nvmrc',
+  'babelrc',
+  'eslintrc',
+  'prettierrc',
+  'dockerignore',
+  'env',
+  'env.example',
+  'env.local',
+  'env.development',
+  'env.production',
+  'env.test',
+])
+
+/**
+ * Broad text/code coverage. Prefer this allowlist over "any unknown extension"
+ * so binary formats stay unsupported.
+ */
 const TEXT_EXT = new Set([
+  // prose / config
   'txt',
   'md',
   'markdown',
+  'mdx',
+  'rst',
+  'adoc',
+  'asciidoc',
   'log',
   'json',
+  'jsonc',
+  'json5',
   'xml',
+  'xsl',
+  'xsd',
   'html',
   'htm',
+  'xhtml',
   'css',
-  'js',
-  'ts',
-  'py',
-  'java',
-  'c',
-  'cpp',
-  'h',
-  'hpp',
-  'cs',
-  'rb',
-  'go',
-  'rs',
-  'sql',
+  'scss',
+  'sass',
+  'less',
   'yaml',
   'yml',
   'toml',
   'ini',
   'cfg',
   'conf',
+  'config',
+  'properties',
+  'env',
+  'rtf',
+  'tex',
+  'bib',
+  // web / JS
+  'js',
+  'mjs',
+  'cjs',
+  'jsx',
+  'ts',
+  'mts',
+  'cts',
+  'tsx',
+  'vue',
+  'svelte',
+  'astro',
+  // python / data
+  'py',
+  'pyw',
+  'pyi',
+  'pyx',
+  'pxd',
   'r',
+  'rmd',
+  'jl',
+  'matlab',
   'm',
+  // systems / compiled
+  'c',
+  'cc',
+  'cxx',
+  'cpp',
+  'h',
+  'hh',
+  'hpp',
+  'hxx',
+  'cs',
+  'fs',
+  'fsx',
+  'f',
+  'f90',
+  'f95',
+  'for',
+  'go',
+  'rs',
   'swift',
   'kt',
+  'kts',
+  'java',
+  'scala',
+  'sc',
+  'groovy',
+  'gradle',
+  'dart',
+  'zig',
+  'nim',
+  'd',
+  'v',
+  'vala',
+  // scripting
+  'rb',
+  'erb',
+  'php',
+  'phtml',
+  'pl',
+  'pm',
+  't',
+  'lua',
+  'tcl',
   'sh',
-  'bat',
+  'bash',
+  'zsh',
+  'fish',
   'ps1',
+  'psm1',
+  'psd1',
+  'bat',
+  'cmd',
+  'awk',
+  'sed',
+  // sql / data
+  'sql',
+  'pgsql',
+  'mysql',
+  'graphql',
+  'gql',
+  'prisma',
+  // mobile / other
+  'mm',
+  'mli',
+  'ml',
+  'ex',
+  'exs',
+  'erl',
+  'hrl',
+  'clj',
+  'cljs',
+  'cljc',
+  'edn',
+  'hs',
+  'lhs',
+  'elm',
+  'purs',
+  'raku',
+  'rakumod',
+  'coffee',
+  'litcoffee',
+  'hbs',
+  'ejs',
+  'pug',
+  'jade',
+  'twig',
+  'liquid',
+  'mustache',
+  'njk',
+  // build / infra
+  'cmake',
+  'make',
+  'mk',
+  'ninja',
+  'dockerfile',
+  'tf',
+  'tfvars',
+  'hcl',
+  'nix',
+  'bzl',
+  'bazel',
+  'proto',
+  'thrift',
+  'avsc',
+  // docs-ish text
+  'org',
+  'pod',
+  'diff',
+  'patch',
+  'gitignore',
+  'gitattributes',
+  'editorconfig',
+  'npmignore',
+  'dockerignore',
+  'eslintrc',
+  'prettierrc',
+  'babelrc',
+  'map',
+])
+/** Subset that should get syntax highlighting when previewed as text. */
+const CODE_EXT = new Set([
+  'js',
+  'mjs',
+  'cjs',
+  'jsx',
+  'ts',
+  'mts',
+  'cts',
+  'tsx',
+  'vue',
+  'svelte',
+  'astro',
+  'css',
+  'scss',
+  'sass',
+  'less',
+  'html',
+  'htm',
+  'xhtml',
+  'xml',
+  'xsl',
+  'xsd',
+  'json',
+  'jsonc',
+  'json5',
+  'yaml',
+  'yml',
+  'toml',
+  'ini',
+  'cfg',
+  'conf',
+  'properties',
+  'py',
+  'pyw',
+  'pyi',
+  'r',
+  'rmd',
+  'jl',
+  'm',
+  'c',
+  'cc',
+  'cxx',
+  'cpp',
+  'h',
+  'hh',
+  'hpp',
+  'hxx',
+  'cs',
+  'fs',
+  'fsx',
+  'go',
+  'rs',
+  'swift',
+  'kt',
+  'kts',
+  'java',
+  'scala',
+  'sc',
+  'groovy',
+  'gradle',
+  'dart',
+  'zig',
+  'nim',
+  'rb',
+  'erb',
+  'php',
+  'phtml',
+  'pl',
+  'pm',
+  'lua',
+  'sh',
+  'bash',
+  'zsh',
+  'fish',
+  'ps1',
+  'psm1',
+  'psd1',
+  'bat',
+  'cmd',
+  'sql',
+  'graphql',
+  'gql',
+  'prisma',
+  'mm',
+  'ml',
+  'mli',
+  'ex',
+  'exs',
+  'erl',
+  'hrl',
+  'clj',
+  'cljs',
+  'cljc',
+  'hs',
+  'lhs',
+  'elm',
+  'coffee',
   'tex',
-  'rtf',
+  'diff',
+  'patch',
+  'cmake',
+  'make',
+  'mk',
+  'tf',
+  'tfvars',
+  'hcl',
+  'nix',
+  'proto',
+  'dockerfile',
+])
+
+const CODE_BASENAME = new Set([
+  'makefile',
+  'gnumakefile',
+  'dockerfile',
+  'containerfile',
+  'gemfile',
+  'rakefile',
+  'procfile',
+  'vagrantfile',
+  'brewfile',
+  'pipfile',
+  'cmakelists.txt',
 ])
 
 export function extensionOf(filenameOrUrl: string): string {
@@ -53,6 +360,12 @@ export function extensionOf(filenameOrUrl: string): string {
   const dot = base.lastIndexOf('.')
   if (dot < 0) return ''
   return base.slice(dot + 1).toLowerCase()
+}
+
+function basenameOf(filenameOrUrl: string): string {
+  const cleaned = filenameOrUrl.split('?')[0]?.split('#')[0] ?? ''
+  const base = cleaned.includes('/') ? (cleaned.split('/').pop() ?? cleaned) : cleaned
+  return base.toLowerCase()
 }
 
 export function filenameFromUrl(url: string, fallback = 'submission'): string {
@@ -72,6 +385,7 @@ export function detectPreviewKind(
 ): PreviewKind {
   const mime = (contentType ?? '').split(';')[0]?.trim().toLowerCase() ?? ''
   const ext = extensionOf(filename)
+  const base = basenameOf(filename)
 
   // Prefer MIME when it clearly conflicts with a dangerous mismatch (e.g. HTML labeled .pdf)
   if (mime === 'image/svg+xml') {
@@ -80,7 +394,8 @@ export function detectPreviewKind(
   // HTML/XHTML named as PDF/image must stay blocked; plain .html/.htm files use text preview.
   if (
     (mime === 'text/html' || mime === 'application/xhtml+xml') &&
-    !TEXT_EXT.has(ext)
+    !TEXT_EXT.has(ext) &&
+    !TEXT_BASENAME.has(base)
   ) {
     return 'unsupported'
   }
@@ -118,12 +433,31 @@ export function detectPreviewKind(
   ) {
     return 'archive'
   }
+  if (mime === 'application/x-ipynb+json' || mime === 'application/vnd.jupyter') {
+    return 'ipynb'
+  }
   if (
     mime.startsWith('text/') ||
     mime === 'application/json' ||
     mime === 'application/xml' ||
-    mime === 'application/javascript'
+    mime === 'application/javascript' ||
+    mime === 'application/typescript' ||
+    mime === 'application/ecmascript' ||
+    mime === 'application/x-javascript' ||
+    mime === 'application/x-typescript' ||
+    mime === 'application/x-sh' ||
+    mime === 'application/x-csh' ||
+    mime === 'application/x-httpd-php' ||
+    mime === 'application/x-python' ||
+    mime === 'application/x-python-code' ||
+    mime === 'application/sql' ||
+    mime === 'application/graphql' ||
+    mime === 'application/toml' ||
+    mime === 'application/x-yaml' ||
+    mime === 'application/yaml'
   ) {
+    // JSON downloads named .ipynb should still open as notebooks.
+    if (ext === 'ipynb') return 'ipynb'
     return 'text'
   }
 
@@ -134,7 +468,8 @@ export function detectPreviewKind(
   if (DOCX_EXT.has(ext)) return 'docx'
   if (PPTX_EXT.has(ext)) return 'pptx'
   if (ARCHIVE_EXT.has(ext)) return 'archive'
-  if (TEXT_EXT.has(ext)) return 'text'
+  if (IPYNB_EXT.has(ext)) return 'ipynb'
+  if (TEXT_EXT.has(ext) || TEXT_BASENAME.has(base)) return 'text'
 
   return 'unsupported'
 }
@@ -151,35 +486,6 @@ export function looksLikePdf(bytes: Uint8Array): boolean {
 
 export function isCodeFilename(filename: string): boolean {
   const ext = extensionOf(filename)
-  return [
-    'js',
-    'ts',
-    'py',
-    'java',
-    'c',
-    'cpp',
-    'h',
-    'hpp',
-    'cs',
-    'rb',
-    'go',
-    'rs',
-    'sql',
-    'css',
-    'html',
-    'htm',
-    'xml',
-    'json',
-    'yaml',
-    'yml',
-    'toml',
-    'sh',
-    'bat',
-    'ps1',
-    'kt',
-    'swift',
-    'r',
-    'm',
-    'tex',
-  ].includes(ext)
+  const base = basenameOf(filename)
+  return CODE_EXT.has(ext) || CODE_BASENAME.has(base)
 }

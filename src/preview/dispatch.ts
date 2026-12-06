@@ -54,7 +54,11 @@ export async function renderPreview(
       return { cleanup: await renderDocxPreview(container, blob, filename, signal) }
     }
     case 'text':
-      return { cleanup: await renderTextPreview(container, blob, filename) }
+      return { cleanup: await renderTextPreview(container, blob, filename, signal) }
+    case 'ipynb': {
+      const { renderIpynbPreview } = await import('./ipynb')
+      return { cleanup: await renderIpynbPreview(container, blob, filename, signal) }
+    }
     case 'archive': {
       const { renderArchivePreview } = await import('./archive')
       return { cleanup: await renderArchivePreview(container, blob, filename, signal) }

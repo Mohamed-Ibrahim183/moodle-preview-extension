@@ -1,5 +1,10 @@
 import { getHostConfig } from '../lib/host'
-import { detectCmid, detectStudentKeyFromPage } from '../lib/moodleContext'
+import {
+  detectCmid,
+  detectStudentKeyFromPage,
+  detectStudentLabelFromPage,
+  detectUserIdFromHref,
+} from '../lib/moodleContext'
 import { getAssignmentPref, getSettings } from '../lib/settings'
 import type {
   ExtensionMessage,
@@ -16,7 +21,13 @@ import {
   detectSubmissionLinks,
   type DetectedLink,
 } from './linkDetect'
+import { findNavigateControl } from './navigateStudent'
 import { pickPrimarySubmission, rankSubmissionLinks } from './scoreLink'
+import {
+  createListPublishState,
+  planSubmissionListPublish,
+  type ListPublishState,
+} from './submissionListPublish'
 
 const BUTTON_ATTR = 'data-msp-preview'
 const STYLE_ID = 'msp-preview-styles'
@@ -24,6 +35,7 @@ const DEBOUNCE_MS = 150
 
 let decorateTimer: number | undefined
 let autoPreviewState: AutoPreviewState = createAutoPreviewState()
+let listPublishState: ListPublishState = createListPublishState()
 let autoPreviewEnabled = false
 let prefetchEnabled = true
 let settingsCache: UserSettings | undefined
@@ -53,6 +65,22 @@ async function main(): Promise<void> {
   decorateLinks()
   maybeAutoPreview()
   void publishSubmissionList()
+
+  try {
+    chrome.runtime.onMessage.addListener((message: ExtensionMessage, _sender, sendResponse) => {
+      if (stopped || !isExtensionAlive()) return
+      if (message.type !== 'NAVIGATE_STUDENT') return
+      void navigateStudent(message.direction)
+        .then(sendResponse)
+        .catch((error: unknown) => {
+          const text = error instanceof Error ? error.message : 'Navigate failed'
+          sendResponse({ ok: false, error: text })
+        })
+      return true
+    })
+  } catch {
+    return
+  }
 
   try {
     chrome.storage.onChanged.addListener((changes, area) => {
@@ -194,15 +222,41 @@ async function publishSubmissionList(activeUrl?: string): Promise<void> {
   if (!isExtensionAlive()) return
   const links = detectSubmissionLinks(document)
   const pref = settingsCache ? getAssignmentPref(settingsCache, detectCmid()) : undefined
-  const files = rankSubmissionLinks(links, pref).map((link) => ({
+  const ranked = rankSubmissionLinks(links, pref).map((link) => ({
     url: link.url,
     filename: link.filename,
   }))
+  const studentKey = detectStudentKeyFromPage()
+  const plan = planSubmissionListPublish(
+    listPublishState,
+    studentKey,
+    ranked.map((file) => file.url),
+  )
+  listPublishState = plan.state
+
+  let files: SubmissionFile[]
+  switch (plan.action) {
+    case 'clear-stale':
+    case 'hold-stale':
+      // Clear the strip rather than publish previous student's URLs under the new key.
+      files = []
+      break
+    case 'publish':
+      files = ranked
+      break
+    default: {
+      const _exhaustive: never = plan.action
+      return _exhaustive
+    }
+  }
+
   const message: ExtensionMessage = {
     type: 'SUBMISSION_LIST',
     files,
-    activeUrl,
-    studentKey: detectStudentKeyFromPage(),
+    activeUrl: plan.action === 'publish' ? activeUrl : undefined,
+    studentKey,
+    studentLabel: detectStudentLabelFromPage(),
+    userid: detectUserIdFromHref(),
     cmid: detectCmid(),
   }
   try {
@@ -221,12 +275,16 @@ async function requestPreview(url: string, filename: string): Promise<void> {
     filename: link.filename,
   }))
   const studentKey = detectStudentKeyFromPage()
+  const studentLabel = detectStudentLabelFromPage()
+  const userid = detectUserIdFromHref()
   const cmid = detectCmid()
   const message: ExtensionMessage = {
     type: 'PREVIEW_FILE',
     file: { url, filename },
     files,
     studentKey,
+    studentLabel,
+    userid,
     cmid,
   }
   try {
@@ -245,6 +303,24 @@ async function requestPreview(url: string, filename: string): Promise<void> {
     }
     console.warn('[Moodle Submission Preview]', error)
   }
+}
+
+/**
+ * Click Moodle's next/previous user control. Prefer explicit navigation
+ * controls over arbitrary userid links so students are not skipped unsafely.
+ */
+export async function navigateStudent(
+  direction: 'next' | 'prev',
+): Promise<ExtensionResponse> {
+  const control = findNavigateControl(document, direction, detectUserIdFromHref())
+  if (!control) {
+    return {
+      ok: false,
+      error: direction === 'next' ? 'Next student control not found' : 'Previous student control not found',
+    }
+  }
+  control.click()
+  return { ok: true }
 }
 
 function isContextInvalidated(error: unknown): boolean {

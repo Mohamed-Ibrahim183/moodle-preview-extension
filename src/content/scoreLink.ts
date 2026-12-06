@@ -25,6 +25,8 @@ export function kindScore(kind: PreviewKind): number {
       return 30
     case 'archive':
       return 28
+    case 'ipynb':
+      return 27
     case 'text':
       return 25
     case 'unsupported':

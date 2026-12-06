@@ -13,6 +13,11 @@ import {
   pendingDedupeKey,
   resolvePendingCacheKey,
 } from '../lib/previewCache'
+import {
+  loadReviewedUrls,
+  reviewedStorageKey,
+  setReviewed,
+} from '../lib/reviewed'
 import { applyTheme, getSettings, rememberPreferredKind, saveSettings } from '../lib/settings'
 import {
   STORAGE_KEYS,
@@ -28,6 +33,7 @@ import { getViewMemory, setViewMemory } from '../lib/viewMemory'
 import { renderPreview, type RenderResult } from '../preview/dispatch'
 
 const statusLine = document.getElementById('statusLine') as HTMLParagraphElement
+const studentLine = document.getElementById('studentLine') as HTMLParagraphElement
 const setupBanner = document.getElementById('setupBanner') as HTMLElement
 const meta = document.getElementById('meta') as HTMLElement
 const fileNameEl = document.getElementById('fileName') as HTMLElement
@@ -38,6 +44,8 @@ const previewPanes = document.getElementById('previewPanes') as HTMLElement
 const toolbar = document.getElementById('toolbar') as HTMLElement
 const themeToggle = document.getElementById('themeToggle') as HTMLButtonElement
 const autoPreviewToggle = document.getElementById('autoPreviewToggle') as HTMLButtonElement
+const prevStudentBtn = document.getElementById('prevStudent') as HTMLButtonElement
+const nextStudentBtn = document.getElementById('nextStudent') as HTMLButtonElement
 const splitToggle = document.getElementById('splitToggle') as HTMLButtonElement
 const fileStrip = document.getElementById('fileStrip') as HTMLElement
 const fileStripList = document.getElementById('fileStripList') as HTMLElement
@@ -50,6 +58,8 @@ let lastPreviewKey = ''
 let currentUrl = ''
 let currentCmid: string | undefined
 let currentStudentKey: string | undefined
+let currentStudentLabel: string | undefined
+let currentUserid: string | undefined
 let currentOrigin = ''
 let currentRender: RenderResult | undefined
 let themePref: ThemePreference = 'system'
@@ -64,6 +74,8 @@ let secondaryGeneration = 0
 let renderAbort: AbortController | undefined
 let secondaryAbort: AbortController | undefined
 let notesSaveTimer: number | undefined
+let reviewedUrls = new Set<string>()
+let reviewedStorageKeyCurrent = ''
 
 interface LoadingUi {
   root: HTMLElement
@@ -102,6 +114,12 @@ async function boot(): Promise<void> {
   autoPreviewToggle.addEventListener('click', () => {
     void toggleAutoPreview()
   })
+  prevStudentBtn.addEventListener('click', () => {
+    void navigateStudent('prev')
+  })
+  nextStudentBtn.addEventListener('click', () => {
+    void navigateStudent('next')
+  })
   splitToggle.addEventListener('click', () => {
     void toggleSplit()
   })
@@ -115,6 +133,11 @@ async function boot(): Promise<void> {
 
   window.addEventListener('keydown', (event) => {
     if (isTypingTarget(event.target)) return
+    if (event.altKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+      event.preventDefault()
+      void navigateStudent(event.key === 'ArrowRight' ? 'next' : 'prev')
+      return
+    }
     if (event.key === 'f' || event.key === 'F') {
       event.preventDefault()
       void toggleFullscreen()
@@ -264,9 +287,14 @@ async function loadSubmissionList(): Promise<void> {
   const result = await chrome.storage.session.get(STORAGE_KEYS.submissionList)
   const list = result[STORAGE_KEYS.submissionList] as SubmissionListState | undefined
   if (!list?.files) return
+  const previousStudentKey = currentStudentKey
   submissionFiles = list.files
   if (list.studentKey) currentStudentKey = list.studentKey
   if (list.cmid) currentCmid = list.cmid
+  currentStudentLabel = list.studentLabel
+  currentUserid = list.userid
+  renderStudentLine()
+  await refreshReviewed(previousStudentKey !== currentStudentKey)
   renderFileStrip(list.activeUrl ?? currentUrl)
   await refreshNotesPanel()
 }
@@ -280,33 +308,54 @@ function renderFileStrip(activeUrl: string): void {
   fileStrip.hidden = false
   fileStripList.replaceChildren()
   for (const file of submissionFiles) {
-    const btn = document.createElement('button')
-    btn.type = 'button'
-    btn.className = 'msp-file-chip'
-    btn.setAttribute('role', 'option')
+    const chip = document.createElement('div')
+    chip.className = 'msp-file-chip'
+    chip.setAttribute('role', 'option')
     const kind = detectPreviewKind(file.filename)
     const ext = extensionOf(file.filename) || kind
-    btn.innerHTML = `<span class="msp-file-chip-name">${escapeHtml(file.filename)}</span><span class="msp-file-chip-ext">${escapeHtml(ext)}</span>`
-    btn.title = dualPane
-      ? 'Click: primary pane · Alt+click: secondary pane'
-      : file.filename
     const isActive = file.url === activeUrl
     const isSecondary = dualPane && file.url === secondaryUrl
-    btn.classList.toggle('is-active', isActive)
-    btn.classList.toggle('is-secondary', isSecondary)
-    btn.addEventListener('click', (event) => {
+    const isReviewed = reviewedUrls.has(file.url)
+    chip.classList.toggle('is-active', isActive)
+    chip.classList.toggle('is-secondary', isSecondary)
+    chip.classList.toggle('is-reviewed', isReviewed)
+    chip.setAttribute('aria-selected', isActive ? 'true' : 'false')
+
+    const mainBtn = document.createElement('button')
+    mainBtn.type = 'button'
+    mainBtn.className = 'msp-file-chip-main'
+    mainBtn.innerHTML = `<span class="msp-file-chip-name">${escapeHtml(file.filename)}</span><span class="msp-file-chip-ext">${escapeHtml(ext)}</span>`
+    mainBtn.title = dualPane
+      ? 'Click: primary pane · Alt+click: secondary pane'
+      : file.filename
+    mainBtn.addEventListener('click', (event) => {
       if (dualPane && event.altKey) {
         void renderFileInto(file.url, file.filename, makeCacheKey(file.url), 'secondary')
         return
       }
       void requestQueuePreview(file)
     })
-    btn.addEventListener('contextmenu', (event) => {
+    mainBtn.addEventListener('contextmenu', (event) => {
       if (!dualPane) return
       event.preventDefault()
       void renderFileInto(file.url, file.filename, makeCacheKey(file.url), 'secondary')
     })
-    fileStripList.appendChild(btn)
+
+    const reviewBtn = document.createElement('button')
+    reviewBtn.type = 'button'
+    reviewBtn.className = 'msp-file-chip-review'
+    reviewBtn.textContent = '✓'
+    reviewBtn.title = isReviewed ? 'Mark as not reviewed' : 'Mark as reviewed'
+    reviewBtn.setAttribute('aria-label', isReviewed ? 'Mark as not reviewed' : 'Mark as reviewed')
+    reviewBtn.setAttribute('aria-pressed', isReviewed ? 'true' : 'false')
+    reviewBtn.addEventListener('click', (event) => {
+      event.preventDefault()
+      event.stopPropagation()
+      void toggleReviewed(file.url)
+    })
+
+    chip.append(mainBtn, reviewBtn)
+    fileStripList.appendChild(chip)
   }
 }
 
@@ -325,6 +374,8 @@ async function requestQueuePreview(file: SubmissionFile): Promise<void> {
     file,
     files: submissionFiles,
     studentKey: currentStudentKey,
+    studentLabel: currentStudentLabel,
+    userid: currentUserid,
     cmid: currentCmid,
   }
   try {
@@ -342,6 +393,16 @@ async function loadPendingPreview(): Promise<void> {
   const previousStudentKey = currentStudentKey
   if (pending.studentKey) currentStudentKey = pending.studentKey
   if (pending.cmid) currentCmid = pending.cmid
+  // On student switch, always apply label/userid (including undefined) so the
+  // previous student's name does not linger in the header.
+  if (pending.studentKey && pending.studentKey !== previousStudentKey) {
+    currentStudentLabel = pending.studentLabel
+    currentUserid = pending.userid
+  } else {
+    if (pending.studentLabel !== undefined) currentStudentLabel = pending.studentLabel
+    if (pending.userid !== undefined) currentUserid = pending.userid
+  }
+  renderStudentLine()
 
   // cacheKey must match makeCacheKey(url); keep updatedAt only for storage-event dedupe.
   const cacheKey = resolvePendingCacheKey(pending.cacheKey, pending.file.url)
@@ -352,6 +413,10 @@ async function loadPendingPreview(): Promise<void> {
     Boolean(pending.studentKey) &&
     Boolean(previousStudentKey) &&
     pending.studentKey !== previousStudentKey
+  await refreshReviewed(studentChanged)
+  if (studentChanged) {
+    renderFileStrip(pending.file.url)
+  }
   if (studentChanged && dualPane) {
     cleanupSecondary?.()
     cleanupSecondary = undefined
@@ -553,24 +618,34 @@ async function waitForCachedPreview(
   onProgress: (progress: FetchProgress) => void,
   isCurrent: () => boolean = () => true,
 ): Promise<FetchedFile | null> {
-  const started = Date.now()
-  while (Date.now() - started < 4000) {
-    if (!isCurrent()) return null
+  // Poll while the SW reports pending — no hard timeout cutover to a second local fetch.
+  // The service worker owns the in-flight download; we only fall back on explicit miss or dead SW.
+  while (isCurrent()) {
     const message: ExtensionMessage = { type: 'CLAIM_PREVIEW', cacheKey }
     try {
       const response = (await chrome.runtime.sendMessage(message)) as ExtensionResponse
-      if (response?.ok && response.preview?.buffer) {
+      if (!response?.ok) {
+        // Miss: no cache and no in-flight fetch for this cacheKey.
+        return null
+      }
+      if (response.preview?.buffer) {
         const memory = claimableToMemory(response.preview)
         if (memory.bytes.byteLength !== memory.byteLength || memory.byteLength <= 0) {
           return null
         }
         return memoryToFetched(memory)
       }
+      if (response.pending) {
+        onProgress(response.progress ?? { loaded: 0, total: null, ratio: null })
+        await sleep(80)
+        continue
+      }
+      // Unexpected ok:true without preview/pending — treat as miss so we can local-fetch.
+      return null
     } catch {
+      // Dead or unreachable service worker — do not loop forever.
       return null
     }
-    onProgress({ loaded: 0, total: null, ratio: null })
-    await sleep(80)
   }
   return null
 }
@@ -674,7 +749,7 @@ function showUnsupported(
   const body = document.createElement('p')
   body.className = 'msp-muted'
   body.textContent =
-    'Supported: images, PDF, Word (.docx), PowerPoint (.pptx), Excel, CSV, ZIP/RAR archives, and text/code.'
+    'Supported: images, PDF, Word (.docx), PowerPoint (.pptx), Excel, CSV, ZIP/RAR archives, Jupyter notebooks (.ipynb), and text/code.'
 
   const openBtn = document.createElement('button')
   openBtn.type = 'button'
@@ -705,6 +780,8 @@ function kindLabel(kind: PreviewKind, bytes: number): string {
       return `PowerPoint · ${size}`
     case 'archive':
       return `Archive · ${size}`
+    case 'ipynb':
+      return `Notebook · ${size}`
     case 'text':
       return `Text · ${size}`
     case 'unsupported':
@@ -713,6 +790,76 @@ function kindLabel(kind: PreviewKind, bytes: number): string {
       const _exhaustive: never = kind
       return String(_exhaustive)
     }
+  }
+}
+
+function renderStudentLine(): void {
+  if (currentStudentLabel && currentUserid) {
+    studentLine.textContent = `${currentStudentLabel} · user ${currentUserid}`
+    studentLine.classList.remove('is-empty')
+    return
+  }
+  if (currentStudentLabel) {
+    studentLine.textContent = currentStudentLabel
+    studentLine.classList.remove('is-empty')
+    return
+  }
+  if (currentUserid) {
+    studentLine.textContent = `User ${currentUserid}`
+    studentLine.classList.remove('is-empty')
+    return
+  }
+  studentLine.textContent = 'No student selected'
+  studentLine.classList.add('is-empty')
+}
+
+async function navigateStudent(direction: 'next' | 'prev'): Promise<void> {
+  const message: ExtensionMessage = { type: 'NAVIGATE_STUDENT', direction }
+  try {
+    const response = (await chrome.runtime.sendMessage(message)) as ExtensionResponse | undefined
+    if (!response?.ok) {
+      statusLine.textContent =
+        response && 'error' in response && response.error
+          ? response.error
+          : direction === 'next'
+            ? 'Next student control not found on Moodle page'
+            : 'Previous student control not found on Moodle page'
+      return
+    }
+    statusLine.textContent = 'Switching student…'
+  } catch (error) {
+    statusLine.textContent =
+      error instanceof Error ? error.message : 'Could not navigate student'
+  }
+}
+
+async function refreshReviewed(force = false): Promise<void> {
+  if (!currentOrigin || !currentStudentKey) {
+    reviewedUrls = new Set()
+    reviewedStorageKeyCurrent = ''
+    return
+  }
+  const key = reviewedStorageKey(currentOrigin, currentCmid ?? '', currentStudentKey)
+  if (!force && key === reviewedStorageKeyCurrent) return
+  reviewedStorageKeyCurrent = key
+  reviewedUrls = await loadReviewedUrls(key)
+}
+
+async function toggleReviewed(url: string): Promise<void> {
+  if (!url || !currentOrigin || !currentStudentKey) return
+  const key = reviewedStorageKey(currentOrigin, currentCmid ?? '', currentStudentKey)
+  reviewedStorageKeyCurrent = key
+  const next = !reviewedUrls.has(url)
+  if (next) reviewedUrls.add(url)
+  else reviewedUrls.delete(url)
+  renderFileStrip(currentUrl)
+  try {
+    await setReviewed(key, url, next)
+  } catch {
+    if (next) reviewedUrls.delete(url)
+    else reviewedUrls.add(url)
+    renderFileStrip(currentUrl)
+    statusLine.textContent = 'Could not save reviewed state'
   }
 }
 

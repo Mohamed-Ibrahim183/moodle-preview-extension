@@ -2,12 +2,17 @@ import { describe, expect, it, beforeEach } from 'vitest'
 import {
   _memorySizeForTests,
   _resetPreviewCacheForTests,
+  abortOtherInflight,
+  claimMemoryPreview,
+  claimOrStatus,
   ensurePreviewFetch,
+  getInflightProgress,
   getMemoryPreview,
   makeCacheKey,
   pendingDedupeKey,
   putMemoryPreview,
   resolvePendingCacheKey,
+  setInflightProgress,
   type MemoryPreview,
 } from './previewCache'
 
@@ -80,5 +85,149 @@ describe('previewCache', () => {
     await expect(first).rejects.toMatchObject({ name: 'AbortError' })
     await expect(second).resolves.toMatchObject({ filename: 'two.bin' })
     expect(firstAborted).toBe(true)
+  })
+
+  it('dedupes concurrent ensurePreviewFetch calls for the same cacheKey', async () => {
+    let started = 0
+    let resolveFetch!: (preview: MemoryPreview) => void
+    const start = () => {
+      started += 1
+      return new Promise<MemoryPreview>((resolve) => {
+        resolveFetch = resolve
+      })
+    }
+
+    const first = ensurePreviewFetch('https://moodle/same.pdf', start)
+    const second = ensurePreviewFetch('https://moodle/same.pdf', start)
+    expect(started).toBe(1)
+
+    resolveFetch(fakePreview('https://moodle/same.pdf', 'same'))
+    const [a, b] = await Promise.all([first, second])
+
+    expect(a.filename).toBe('same.bin')
+    expect(b.filename).toBe('same.bin')
+  })
+
+  it('claimOrStatus returns pending with progress while inflight', async () => {
+    const cacheKey = 'https://moodle/progress.pdf'
+    let resolveFetch!: (preview: MemoryPreview) => void
+    const hang = ensurePreviewFetch(cacheKey, () => {
+      return new Promise<MemoryPreview>((resolve) => {
+        resolveFetch = resolve
+      })
+    })
+
+    expect(claimOrStatus(cacheKey)).toEqual({
+      state: 'pending',
+      progress: { loaded: 0, total: null, ratio: null },
+    })
+
+    setInflightProgress(cacheKey, { loaded: 512, total: 2048, ratio: 0.25 })
+    expect(claimOrStatus(cacheKey)).toEqual({
+      state: 'pending',
+      progress: { loaded: 512, total: 2048, ratio: 0.25 },
+    })
+
+    resolveFetch(fakePreview(cacheKey, 'done'))
+    await hang
+  })
+
+  it('claimOrStatus returns ready after inflight resolves', async () => {
+    const cacheKey = 'https://moodle/ready.pdf'
+    await ensurePreviewFetch(cacheKey, async () => fakePreview(cacheKey, 'ready'))
+
+    const status = claimOrStatus(cacheKey)
+    expect(status.state).toBe('ready')
+    if (status.state !== 'ready') return
+    expect(status.preview.filename).toBe('ready.bin')
+    expect(status.preview.byteLength).toBeGreaterThan(0)
+  })
+
+  it('claimOrStatus returns miss after abort and when nothing is tracked', async () => {
+    expect(claimOrStatus('https://moodle/absent.pdf')).toEqual({ state: 'miss' })
+
+    const cacheKey = 'https://moodle/abort.pdf'
+    const hang = ensurePreviewFetch(cacheKey, (signal) => {
+      return new Promise<MemoryPreview>((_resolve, reject) => {
+        signal.addEventListener('abort', () => {
+          reject(new DOMException('aborted', 'AbortError'))
+        })
+      })
+    })
+
+    setInflightProgress(cacheKey, { loaded: 10, total: 100, ratio: 0.1 })
+    expect(claimOrStatus(cacheKey).state).toBe('pending')
+
+    abortOtherInflight()
+    await expect(hang).rejects.toMatchObject({ name: 'AbortError' })
+    expect(claimOrStatus(cacheKey)).toEqual({ state: 'miss' })
+  })
+
+  it('claimOrStatus does not await the in-flight download', async () => {
+    const cacheKey = 'https://moodle/nonblocking.pdf'
+    let resolveFetch!: (preview: MemoryPreview) => void
+    const hang = ensurePreviewFetch(cacheKey, () => {
+      return new Promise<MemoryPreview>((resolve) => {
+        resolveFetch = resolve
+      })
+    })
+
+    const first = claimOrStatus(cacheKey)
+    expect(first.state).toBe('pending')
+
+    setInflightProgress(cacheKey, { loaded: 100, total: 400, ratio: 0.25 })
+    const second = claimOrStatus(cacheKey)
+    expect(second).toEqual({
+      state: 'pending',
+      progress: { loaded: 100, total: 400, ratio: 0.25 },
+    })
+
+    resolveFetch(fakePreview(cacheKey, 'done'))
+    await hang
+
+    expect(claimOrStatus(cacheKey).state).toBe('ready')
+    expect(getInflightProgress(cacheKey)).toBeUndefined()
+  })
+
+  it('claimMemoryPreview stays undefined while pending and returns bytes when ready', async () => {
+    const cacheKey = 'https://moodle/claim-memory.pdf'
+    let resolveFetch!: (preview: MemoryPreview) => void
+    const hang = ensurePreviewFetch(cacheKey, () => {
+      return new Promise<MemoryPreview>((resolve) => {
+        resolveFetch = resolve
+      })
+    })
+
+    expect(claimMemoryPreview(cacheKey)).toBeUndefined()
+
+    resolveFetch(fakePreview(cacheKey, 'mem'))
+    await hang
+
+    expect(claimMemoryPreview(cacheKey)?.filename).toBe('mem.bin')
+  })
+
+  it('prefetch-style ensurePreviewFetch does not abort sibling inflight downloads', async () => {
+    let firstAborted = false
+    const first = ensurePreviewFetch('https://moodle/keep.pdf', (signal) => {
+      return new Promise<MemoryPreview>((_resolve, reject) => {
+        signal.addEventListener('abort', () => {
+          firstAborted = true
+          reject(new DOMException('aborted', 'AbortError'))
+        })
+      })
+    })
+
+    const second = ensurePreviewFetch(
+      'https://moodle/prefetch.pdf',
+      async () => fakePreview('https://moodle/prefetch.pdf', 'prefetch'),
+      { abortOthers: false },
+    )
+
+    await expect(second).resolves.toMatchObject({ filename: 'prefetch.bin' })
+    expect(firstAborted).toBe(false)
+    expect(claimOrStatus('https://moodle/keep.pdf').state).toBe('pending')
+
+    abortOtherInflight()
+    await expect(first).rejects.toMatchObject({ name: 'AbortError' })
   })
 })

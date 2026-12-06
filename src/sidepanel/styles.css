@@ -82,6 +82,20 @@ body {
   align-items: center;
 }
 
+.msp-student-line {
+  margin: 0.2rem 0 0;
+  color: var(--ink);
+  font-size: 0.8rem;
+  font-weight: 550;
+  line-height: 1.25;
+  word-break: break-word;
+}
+
+.msp-student-line.is-empty {
+  color: var(--muted);
+  font-weight: 400;
+}
+
 .msp-muted {
   margin: 0.25rem 0 0;
   color: var(--muted);
@@ -284,6 +298,71 @@ body {
   border-radius: 4px;
 }
 
+.msp-text-view {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  width: 100%;
+  max-height: min(75vh, 900px);
+  overflow: auto;
+  background: color-mix(in srgb, var(--bg) 88%, var(--border));
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+.msp-text-gutter {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  padding: 0.75rem 0.45rem 0.75rem 0.55rem;
+  border-right: 1px solid var(--border);
+  background: color-mix(in srgb, var(--bg) 82%, var(--border));
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  line-height: 1.45;
+  text-align: right;
+  user-select: none;
+  min-width: 2.4rem;
+}
+
+.msp-text-line-num {
+  display: block;
+  padding: 0 0.15rem;
+  min-height: 1.45em;
+}
+
+.msp-text-line-num.is-active {
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-radius: 2px;
+  font-weight: 650;
+}
+
+.msp-text-view .msp-text {
+  margin: 0;
+  padding: 0.75rem;
+  width: max-content;
+  min-width: 100%;
+  max-height: none;
+  overflow: visible;
+  white-space: pre;
+  word-break: normal;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+::highlight(msp-find) {
+  background-color: color-mix(in srgb, #e6b800 55%, transparent);
+  color: inherit;
+}
+
+[data-theme='dark']::highlight(msp-find) {
+  background-color: color-mix(in srgb, #d4a017 45%, transparent);
+}
+
 .msp-docx {
   width: 100%;
   max-width: 52rem;
@@ -427,16 +506,15 @@ body {
 .msp-file-chip {
   display: inline-flex;
   align-items: center;
-  gap: 0.35rem;
+  gap: 0.15rem;
   max-width: 100%;
   border: 1px solid var(--border);
   background: color-mix(in srgb, var(--bg) 70%, var(--surface));
   color: var(--ink);
   border-radius: 999px;
-  padding: 0.2rem 0.55rem;
+  padding: 0.15rem 0.3rem 0.15rem 0.45rem;
   font: inherit;
   font-size: 0.72rem;
-  cursor: pointer;
 }
 
 .msp-file-chip:hover {
@@ -453,8 +531,65 @@ body {
   outline: 2px dashed var(--accent);
 }
 
+.msp-file-chip.is-reviewed {
+  opacity: 0.78;
+}
+
+.msp-file-chip.is-reviewed:not(.is-active) {
+  border-style: dashed;
+}
+
 [data-theme='dark'] .msp-file-chip.is-active {
   color: #0f1720;
+}
+
+.msp-file-chip-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  padding: 0.05rem 0.1rem;
+  font: inherit;
+  font-size: inherit;
+  cursor: pointer;
+}
+
+.msp-file-chip-review {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.25rem;
+  height: 1.25rem;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  opacity: 0.4;
+  font: inherit;
+  font-size: 0.7rem;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0;
+}
+
+.msp-file-chip-review:hover,
+.msp-file-chip-review[aria-pressed='true'] {
+  opacity: 1;
+  background: color-mix(in srgb, var(--ink) 10%, transparent);
+}
+
+.msp-file-chip.is-active .msp-file-chip-review:hover,
+.msp-file-chip.is-active .msp-file-chip-review[aria-pressed='true'] {
+  background: color-mix(in srgb, #fff 22%, transparent);
+}
+
+[data-theme='dark'] .msp-file-chip.is-active .msp-file-chip-review:hover,
+[data-theme='dark'] .msp-file-chip.is-active .msp-file-chip-review[aria-pressed='true'] {
+  background: color-mix(in srgb, #0f1720 18%, transparent);
 }
 
 .msp-file-chip-name {
@@ -544,9 +679,38 @@ body {
 .msp-text-toolbar {
   display: flex;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 0.5rem;
   align-items: center;
   margin-bottom: 0.45rem;
+}
+
+.msp-text-toolbar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.msp-text-find {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.75rem;
+  padding: 0.2rem 0.4rem;
+  min-width: 7.5rem;
+  flex: 1;
+  max-width: 14rem;
+}
+
+.msp-text-find-status {
+  margin: 0;
+  min-width: 4.5rem;
+  font-size: 0.75rem;
+  white-space: nowrap;
 }
 
 .msp-sheet-tabs {
@@ -739,6 +903,78 @@ body {
 
 .msp-text.hljs {
   background: color-mix(in srgb, var(--bg) 88%, var(--border));
+}
+
+.msp-notebook {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  width: 100%;
+}
+
+.msp-nb-cell {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.msp-nb-cell-label {
+  padding: 0.3rem 0.65rem;
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--muted);
+  background: color-mix(in srgb, var(--bg) 70%, var(--border));
+  border-bottom: 1px solid var(--border);
+}
+
+.msp-nb-source {
+  max-height: none;
+  border: 0;
+  border-radius: 0;
+  margin: 0;
+}
+
+.msp-nb-markdown {
+  margin: 0;
+  padding: 0.75rem;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: var(--font);
+  font-size: 0.86rem;
+  line-height: 1.5;
+}
+
+.msp-nb-output {
+  margin: 0;
+  padding: 0.55rem 0.75rem;
+  border-top: 1px dashed var(--border);
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: var(--mono);
+  font-size: 0.74rem;
+  line-height: 1.4;
+  background: color-mix(in srgb, var(--bg) 92%, var(--accent));
+}
+
+.msp-nb-output-error {
+  color: var(--danger);
+  background: var(--danger-bg);
+}
+
+.msp-nb-output-image {
+  margin: 0;
+  padding: 0.55rem 0.75rem;
+  border-top: 1px dashed var(--border);
+}
+
+.msp-nb-output-image img {
+  max-width: 100%;
+  height: auto;
+  display: block;
+  border-radius: 4px;
 }
 
 .hljs-keyword,

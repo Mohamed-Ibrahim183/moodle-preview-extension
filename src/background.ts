@@ -2,10 +2,11 @@ import { fetchToMemoryPreview } from './lib/fetchFile'
 import { getHostConfig } from './lib/host'
 import {
   abortOtherInflight,
-  claimMemoryPreview,
+  claimOrStatus,
   clearLegacyPreviewByteStorage,
   ensurePreviewFetch,
   makeCacheKey,
+  setInflightProgress,
 } from './lib/previewCache'
 import { assertAllowedSubmissionUrl } from './lib/validateUrl'
 import {
@@ -19,6 +20,7 @@ import {
 
 let lastStudentKey: string | undefined
 let lastPreviewSeq = 0
+let lastGradingTabId: number | undefined
 
 chrome.runtime.onInstalled.addListener(() => {
   void chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true })
@@ -63,22 +65,54 @@ async function handleMessage(
       return { ok: true }
     }
     case 'CLAIM_PREVIEW': {
-      const preview = await claimMemoryPreview(message.cacheKey)
-      if (!preview) return { ok: false, error: 'Preview not ready yet.' }
-      void chrome.action.setBadgeText({ text: '' })
-      return { ok: true, preview }
+      const result = claimOrStatus(message.cacheKey)
+      switch (result.state) {
+        case 'ready':
+          void chrome.action.setBadgeText({ text: '' })
+          return { ok: true, preview: result.preview }
+        case 'pending':
+          return { ok: true, pending: true, progress: result.progress }
+        case 'miss':
+          return { ok: false, error: 'Preview not ready yet.' }
+        default: {
+          const _exhaustive: never = result
+          return {
+            ok: false,
+            error: `Unhandled claim state: ${JSON.stringify(_exhaustive)}`,
+          }
+        }
+      }
+    }
+    case 'NAVIGATE_STUDENT': {
+      if (typeof lastGradingTabId !== 'number') {
+        return { ok: false, error: 'No grading tab' }
+      }
+      try {
+        const response = (await chrome.tabs.sendMessage(
+          lastGradingTabId,
+          message,
+        )) as ExtensionResponse | undefined
+        return response ?? { ok: false, error: 'No response from grading tab' }
+      } catch (error) {
+        const text = error instanceof Error ? error.message : 'Navigate failed'
+        return { ok: false, error: text }
+      }
     }
     case 'SUBMISSION_LIST': {
+      rememberGradingTab(sender)
       await storeSubmissionList({
         files: sanitizeFiles(message.files),
         activeUrl: message.activeUrl,
         studentKey: message.studentKey,
+        studentLabel: message.studentLabel,
+        userid: message.userid,
         cmid: message.cmid,
         updatedAt: Date.now(),
       })
       return { ok: true }
     }
     case 'PREFETCH_FILES': {
+      rememberGradingTab(sender)
       if (message.studentKey && lastStudentKey && message.studentKey !== lastStudentKey) {
         return { ok: true }
       }
@@ -92,7 +126,13 @@ async function handleMessage(
           const cacheKey = makeCacheKey(file.url)
           void ensurePreviewFetch(
             cacheKey,
-            (signal) => fetchToMemoryPreview(file.url, file.filename, undefined, signal),
+            (signal) =>
+              fetchToMemoryPreview(
+                file.url,
+                file.filename,
+                (progress) => setInflightProgress(cacheKey, progress),
+                signal,
+              ),
             { abortOthers: false },
           ).catch(() => undefined)
         } catch {
@@ -102,6 +142,7 @@ async function handleMessage(
       return { ok: true }
     }
     case 'PREVIEW_FILE': {
+      rememberGradingTab(sender)
       if (!message.file || typeof message.file.url !== 'string') {
         return { ok: false, error: 'Invalid preview payload.' }
       }
@@ -127,6 +168,8 @@ async function handleMessage(
       }
 
       const studentKey = message.studentKey
+      const studentLabel = message.studentLabel
+      const userid = message.userid
       const studentChanged =
         Boolean(studentKey) && Boolean(lastStudentKey) && studentKey !== lastStudentKey
       if (studentChanged) {
@@ -139,7 +182,13 @@ async function handleMessage(
 
       void ensurePreviewFetch(
         cacheKey,
-        (signal) => fetchToMemoryPreview(file.url, file.filename, undefined, signal),
+        (signal) =>
+          fetchToMemoryPreview(
+            file.url,
+            file.filename,
+            (progress) => setInflightProgress(cacheKey, progress),
+            signal,
+          ),
         { abortOthers },
       ).catch(() => undefined)
 
@@ -152,18 +201,34 @@ async function handleMessage(
           files: sanitizeFiles(message.files),
           activeUrl: file.url,
           studentKey,
+          studentLabel,
+          userid,
           cmid: message.cmid,
           updatedAt,
         })
       } else {
-        await patchSubmissionListActive(file.url, studentKey, message.cmid)
+        await patchSubmissionListActive(
+          file.url,
+          studentKey,
+          message.cmid,
+          studentLabel,
+          userid,
+        )
       }
 
       if (seq !== lastPreviewSeq) {
         return { ok: true }
       }
 
-      await queuePreview(file, cacheKey, updatedAt, studentKey, message.cmid)
+      await queuePreview(
+        file,
+        cacheKey,
+        updatedAt,
+        studentKey,
+        message.cmid,
+        studentLabel,
+        userid,
+      )
       void chrome.action.setBadgeBackgroundColor({ color: '#1f4b7a' })
       void chrome.action.setBadgeText({ text: '•' })
       return { ok: true }
@@ -172,6 +237,12 @@ async function handleMessage(
       const _exhaustive: never = message
       return { ok: false, error: `Unhandled message: ${JSON.stringify(_exhaustive)}` }
     }
+  }
+}
+
+function rememberGradingTab(sender: chrome.runtime.MessageSender): void {
+  if (typeof sender.tab?.id === 'number') {
+    lastGradingTabId = sender.tab.id
   }
 }
 
@@ -200,6 +271,8 @@ async function patchSubmissionListActive(
   activeUrl: string,
   studentKey?: string,
   cmid?: string,
+  studentLabel?: string,
+  userid?: string,
 ): Promise<void> {
   const result = await chrome.storage.session.get(STORAGE_KEYS.submissionList)
   const prev = result[STORAGE_KEYS.submissionList] as SubmissionListState | undefined
@@ -208,6 +281,8 @@ async function patchSubmissionListActive(
     ...prev,
     activeUrl,
     studentKey: studentKey ?? prev.studentKey,
+    studentLabel: studentLabel ?? prev.studentLabel,
+    userid: userid ?? prev.userid,
     cmid: cmid ?? prev.cmid,
     updatedAt: Date.now(),
   })
@@ -219,12 +294,16 @@ async function queuePreview(
   updatedAt: number,
   studentKey?: string,
   cmid?: string,
+  studentLabel?: string,
+  userid?: string,
 ): Promise<void> {
   const pending: PendingPreview = {
     file,
     updatedAt,
     cacheKey,
     studentKey,
+    studentLabel,
+    userid,
     cmid,
   }
   await chrome.storage.session.set({ [STORAGE_KEYS.pendingPreview]: pending })

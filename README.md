@@ -11,13 +11,18 @@ Supported:
 - CSV / TSV (table preview)
 - Excel `.xlsx` / `.xls` (sheet tabs, first ~500 rows)
 - ZIP / RAR archives (expandable file tree → open any supported member)
-- Text / code files with optional syntax highlighting
+- Jupyter notebooks (`.ipynb`) with code cells, outputs, and images
+- Text / code files (`.py`, `.ts`, `.js`, `.tsx`, `.java`, …) with syntax highlighting, line numbers, and find-in-file
 
 Also included:
 
-- Multi-file strip + keyboard next/prev (`←`/`→` or `[`/`]`)
+- Student name / userid in the side panel header while grading
+- Multi-file strip + keyboard next/prev file (`←`/`→` or `[`/`]`)
+- Next/prev student (`Alt+←` / `Alt+→` or header buttons) via Moodle’s grader controls
+- Per-file “reviewed” checkmarks (local only, per student)
 - Auto Preview with smarter ranking + per-assignment preferences
 - Prefetch of sibling submission files
+- ZIP/RAR auto-opens the best member when possible
 - Optional dual pane (Alt-click / right-click a file chip)
 - Local scratch notes per student (never written to Moodle)
 - Multiple Moodle site profiles in Options
@@ -44,6 +49,8 @@ npm run build
 - Click **Preview** next to a submission file, or enable **Auto Preview**
 - Keep the side panel open while grading for Auto Preview (Chrome only opens the panel from a click)
 - Use the file strip or arrow keys to switch among a student's files
+- `Alt+←` / `Alt+→` (or Prev/Next) to change student in Moodle
+- Mark files reviewed with the ✓ on each chip (stays on your machine)
 - Toolbar: zoom, fit, fullscreen (`F`), open original Moodle link
 - Images: `Ctrl` + scroll to zoom, `+` / `-` / `0` keys
 - Theme: Light / Dark / Auto from the side panel or Options
@@ -52,7 +59,9 @@ npm run build
 
 - Side panel loads PDF/Word/Excel/ZIP/PPTX engines **only when needed**
 - Background fetch is keyed by file URL, reused across claims, and **aborted** when you switch students
+- Claim waits on the in-flight SW download with real progress (no second fetch for the same file)
 - Sibling prefetch (optional) warms nearby files without flashing the previous student
+- Syntax highlighting loads only the language needed for the current file
 - PDF pages render **lazily** as you scroll (first page paints immediately)
 - Claim path transfers raw bytes (no base64 encode/decode)
 
@@ -71,4 +80,4 @@ After code changes, click **Reload** on `chrome://extensions`.
 - Optional host permission for each Moodle origin you configure
 - 25 MB preview size cap
 - Local rendering only
-- Scratch notes stay in `chrome.storage.local` on your machine
+- Scratch notes and reviewed checkmarks stay in `chrome.storage.local` on your machine

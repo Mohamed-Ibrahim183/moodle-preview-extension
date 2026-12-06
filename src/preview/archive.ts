@@ -11,6 +11,7 @@ import {
   toArchiveEntryMeta,
   type ArchiveEntryMeta,
 } from './archiveTree'
+import { listArchiveFileEntries, pickBestArchiveEntry } from './archivePick'
 
 type ExtractMember = (path: string) => Promise<Blob>
 
@@ -47,13 +48,20 @@ async function ensureLibarchive(): Promise<typeof import('libarchive.js')> {
   return mod
 }
 
+export interface ArchiveRenderOptions {
+  /** Auto-open best member (default true). Nested archives pass false. */
+  autoOpen?: boolean
+}
+
 export async function renderArchivePreview(
   container: HTMLElement,
   blob: Blob,
   filename: string,
   signal?: AbortSignal,
+  options: ArchiveRenderOptions = {},
 ): Promise<() => void> {
   if (signal?.aborted) throw new DOMException('Preview aborted', 'AbortError')
+  const autoOpen = options.autoOpen !== false
 
   const format = detectArchiveFormat(filename, blob)
   const root = document.createElement('div')
@@ -87,20 +95,32 @@ export async function renderArchivePreview(
     }
 
     const fileCount = countTreeFiles(opened.tree)
-    meta.textContent = `${filename} · ${format.toUpperCase()} · ${fileCount} file${fileCount === 1 ? '' : 's'} · pick a file to preview`
+    const bestEntry = autoOpen
+      ? pickBestArchiveEntry(listArchiveFileEntries(opened.tree))
+      : null
+    const bestBase = bestEntry
+      ? (bestEntry.path.split('/').filter(Boolean).pop() ?? bestEntry.path)
+      : null
+    meta.textContent = bestBase
+      ? `${filename} · ${format.toUpperCase()} · ${fileCount} file${fileCount === 1 ? '' : 's'} · opened ${bestBase}`
+      : `${filename} · ${format.toUpperCase()} · ${fileCount} file${fileCount === 1 ? '' : 's'} · pick a file to preview`
 
-    renderArchiveFileTree(treeHost, opened.tree, {
-      onOpenFile: (entry) => {
-        void openArchiveMember(entry, opened.extract, memberRoot, signal, (cleanup) => {
-          nestedCleanup?.()
-          nestedCleanup = cleanup
-        }).catch((error: unknown) => {
-          memberRoot.hidden = false
-          memberRoot.textContent =
-            error instanceof Error ? error.message : 'Could not open archive entry'
-        })
-      },
-    })
+    const onOpenFile = (entry: ArchiveEntryMeta): void => {
+      void openArchiveMember(entry, opened.extract, memberRoot, signal, (cleanup) => {
+        nestedCleanup?.()
+        nestedCleanup = cleanup
+      }).catch((error: unknown) => {
+        memberRoot.hidden = false
+        memberRoot.textContent =
+          error instanceof Error ? error.message : 'Could not open archive entry'
+      })
+    }
+
+    renderArchiveFileTree(treeHost, opened.tree, { onOpenFile })
+
+    if (bestEntry && !signal?.aborted) {
+      onOpenFile(bestEntry)
+    }
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Could not open archive'
     meta.textContent = `${filename} · archive error`
@@ -269,6 +289,13 @@ async function openArchiveMember(
 
   const host = document.createElement('div')
   memberRoot.appendChild(host)
+
+  if (kind === 'archive') {
+    const { renderArchivePreview: renderNested } = await import('./archive')
+    const cleanup = await renderNested(host, blob, base, signal, { autoOpen: false })
+    setCleanup(cleanup)
+    return
+  }
 
   const { renderPreview } = await import('./dispatch')
   const result = await renderPreview(kind, host, blob, base, signal)

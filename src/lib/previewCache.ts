@@ -1,5 +1,5 @@
 import { toStandaloneArrayBuffer } from './binary'
-import type { ClaimablePreview, PreviewKind } from './types'
+import type { ClaimablePreview, FetchProgress, PreviewKind } from './types'
 
 export interface MemoryPreview {
   url: string
@@ -20,10 +20,21 @@ export interface EnsureFetchOptions {
   abortOthers?: boolean
 }
 
+export type ClaimOrStatusResult =
+  | { state: 'ready'; preview: ClaimablePreview }
+  | { state: 'pending'; progress: FetchProgress }
+  | { state: 'miss' }
+
 const MAX_MEMORY_ENTRIES = 8
+const DEFAULT_INFLIGHT_PROGRESS: FetchProgress = {
+  loaded: 0,
+  total: null,
+  ratio: null,
+}
 
 const memory = new Map<string, MemoryPreview>()
 const inflight = new Map<string, InflightEntry>()
+const inflightProgress = new Map<string, FetchProgress>()
 
 /** Stable key so the same Moodle file is fetched once and reused. */
 export function makeCacheKey(url: string): string {
@@ -58,6 +69,18 @@ export function getMemoryPreview(cacheKey: string): MemoryPreview | undefined {
   return mem
 }
 
+export function setInflightProgress(cacheKey: string, progress: FetchProgress): void {
+  inflightProgress.set(cacheKey, progress)
+}
+
+export function getInflightProgress(cacheKey: string): FetchProgress | undefined {
+  return inflightProgress.get(cacheKey)
+}
+
+function clearInflightProgress(cacheKey: string): void {
+  inflightProgress.delete(cacheKey)
+}
+
 export function ensurePreviewFetch(
   cacheKey: string,
   start: (signal: AbortSignal) => Promise<MemoryPreview>,
@@ -81,7 +104,10 @@ export function ensurePreviewFetch(
     })
     .finally(() => {
       const current = inflight.get(cacheKey)
-      if (current?.controller === controller) inflight.delete(cacheKey)
+      if (current?.controller === controller) {
+        inflight.delete(cacheKey)
+        clearInflightProgress(cacheKey)
+      }
     })
 
   inflight.set(cacheKey, { promise: tracked, controller })
@@ -97,27 +123,37 @@ export function abortOtherInflight(keepCacheKey?: string): void {
     if (keepCacheKey && key === keepCacheKey) continue
     entry.controller.abort()
     inflight.delete(key)
+    clearInflightProgress(key)
   }
 }
 
-export async function claimMemoryPreview(
-  cacheKey: string,
-): Promise<ClaimablePreview | undefined> {
+/**
+ * Non-blocking claim: returns ready preview from memory only.
+ * Does not await in-flight fetches — use claimOrStatus for progress polling.
+ */
+export function claimMemoryPreview(cacheKey: string): ClaimablePreview | undefined {
+  const result = claimOrStatus(cacheKey)
+  return result.state === 'ready' ? result.preview : undefined
+}
+
+/**
+ * Poll-friendly claim: ready / pending-with-progress / miss.
+ * Never awaits an in-flight download.
+ */
+export function claimOrStatus(cacheKey: string): ClaimOrStatusResult {
   const mem = getMemoryPreview(cacheKey)
   if (mem && mem.bytes.byteLength === mem.byteLength) {
-    return toClaimable(mem)
+    return { state: 'ready', preview: toClaimable(mem) }
   }
 
-  const pending = inflight.get(cacheKey)?.promise
-  if (!pending) return undefined
-
-  try {
-    const preview = await pending
-    if (preview.bytes.byteLength !== preview.byteLength) return undefined
-    return toClaimable(preview)
-  } catch {
-    return undefined
+  if (inflight.has(cacheKey)) {
+    return {
+      state: 'pending',
+      progress: getInflightProgress(cacheKey) ?? { ...DEFAULT_INFLIGHT_PROGRESS },
+    }
   }
+
+  return { state: 'miss' }
 }
 
 export function claimableToMemory(claimable: ClaimablePreview): MemoryPreview {
@@ -156,6 +192,7 @@ export function _resetPreviewCacheForTests(): void {
   memory.clear()
   for (const entry of inflight.values()) entry.controller.abort()
   inflight.clear()
+  inflightProgress.clear()
 }
 
 export function _memorySizeForTests(): number {

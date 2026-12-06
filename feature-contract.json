@@ -1,0 +1,65 @@
+{
+  "schema_version": "1.1",
+  "id": "grading-flow-polish",
+  "source": "standalone",
+  "depends_on": [],
+  "risk": "medium",
+  "affected_layers": ["api", "ui", "tests"],
+  "acceptance_criteria": [
+    "Side panel shows student display name (and userid when known) from the grading page",
+    "Keyboard shortcut in the side panel triggers Moodle next/previous student navigation on the grading tab",
+    "Each submission file chip can be marked reviewed; state is local per student+cmid and survives panel reloads",
+    "Reviewed state clears or keys correctly when switching students",
+    "Stale DOM on student switch does not publish previous files under the new student key",
+    "Unit tests cover student label parsing, reviewed-state storage, list publish plan, navigate control selection"
+  ],
+  "requirement_ids": [],
+  "project_constraints_ref": "",
+  "feature": "Student header identity, next/prev student hotkeys via content script, per-file local reviewed checklist",
+  "stack_detected": {
+    "language": "TypeScript",
+    "ui": "Vanilla DOM side panel + Moodle content script",
+    "api": "chrome.runtime messaging",
+    "test_command": "npm test"
+  },
+  "api": {},
+  "ui": {},
+  "tests": {
+    "must_pass": ["npm test", "npm run build"],
+    "command": "npm test"
+  },
+  "out_of_scope": [
+    "Writing grades into Moodle",
+    "Excel/PDF memory opts",
+    "HEIC",
+    "Diff dual pane"
+  ],
+  "done_when": "testing specialist ran npm test and it passed",
+  "delivery": {
+    "status": "complete",
+    "specialists_run": ["backend", "frontend", "testing", "code-reviewer"],
+    "tests": {
+      "command": "npm test && npm run build",
+      "result": "PASS",
+      "notes": "106 tests; review fixes for stale list publish, label clear, navigate tighten, numeric studentKey"
+    },
+    "files_changed": [
+      "src/lib/moodleContext.ts",
+      "src/lib/moodleContext.test.ts",
+      "src/lib/types.ts",
+      "src/lib/reviewed.ts",
+      "src/lib/reviewed.test.ts",
+      "src/content/grading.ts",
+      "src/content/submissionListPublish.ts",
+      "src/content/submissionListPublish.test.ts",
+      "src/content/navigateStudent.ts",
+      "src/content/navigateStudent.test.ts",
+      "src/background.ts",
+      "src/sidepanel/index.html",
+      "src/sidepanel/main.ts",
+      "src/sidepanel/styles.css",
+      "README.md",
+      "feature-contract.json"
+    ]
+  }
+}
