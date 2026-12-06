@@ -65,6 +65,26 @@ export interface SubmissionListState {
   updatedAt: number
 }
 
+/** One student row from Moodle's View all submissions table (current page). */
+export interface RosterStudent {
+  userid: string
+  name: string
+  /** Institutional idnumber when shown before the name (e.g. 244279). */
+  idnumber?: string
+  profileImageUrl?: string
+  grade?: string
+  gradeMax?: string
+  status?: string
+  files: SubmissionFile[]
+}
+
+export interface GradingRosterState {
+  cmid?: string
+  students: RosterStudent[]
+  selectedUserid?: string
+  updatedAt: number
+}
+
 export interface ClaimablePreview {
   url: string
   filename: string
@@ -93,11 +113,20 @@ export const STORAGE_KEYS = {
   hostConfig: 'hostConfig',
   pendingPreview: 'pendingPreview',
   submissionList: 'submissionList',
+  gradingRoster: 'gradingRoster',
+  /** Remember selected userid across Moodle's post-save Continue redirect. */
+  resumeRosterUserid: 'resumeRosterUserid',
   settings: 'settings',
   viewMemory: 'viewMemory',
   scratchNotes: 'scratchNotes',
   reviewedFiles: 'reviewedFiles',
 } as const
+
+export interface ResumeRosterState {
+  userid: string
+  cmid?: string
+  updatedAt: number
+}
 
 export const MAX_PREVIEW_BYTES = 25 * 1024 * 1024
 export const DEFAULT_PDF_MAX_PAGES = 40
@@ -131,6 +160,14 @@ export type ExtensionMessage =
   | { type: 'PING' }
   | { type: 'OPEN_URL_IN_GRADING_TAB'; url: string }
   | { type: 'CHECK_URL_REACHABLE'; url: string }
+  | {
+      type: 'ROSTER_UPDATE'
+      cmid?: string
+      students: RosterStudent[]
+      selectedUserid?: string
+    }
+  | { type: 'SELECT_ROSTER_STUDENT'; userid: string }
+  | { type: 'SAVE_QUICK_GRADE'; userid: string; grade: string }
 
 export type ExtensionResponse =
   | {

@@ -124,8 +124,187 @@ body {
 
 .msp-banner[hidden],
 .msp-meta[hidden],
-.msp-toolbar[hidden] {
+.msp-toolbar[hidden],
+.msp-roster[hidden],
+.msp-grade-panel[hidden],
+.msp-file-strip[hidden],
+.msp-notes-panel[hidden] {
   display: none !important;
+}
+
+.msp-student-header {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  margin-top: 0.25rem;
+}
+
+.msp-student-avatar {
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  object-fit: cover;
+  background: var(--accent-soft);
+  border: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.msp-student-ids {
+  margin: 0.1rem 0 0;
+  color: var(--muted);
+  font-size: 0.72rem;
+  line-height: 1.2;
+}
+
+.msp-student-ids.is-empty {
+  display: none;
+}
+
+.msp-roster {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.55rem 0.65rem;
+  box-shadow: 0 4px 16px var(--shadow);
+  display: grid;
+  gap: 0.4rem;
+}
+
+.msp-roster-label {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.msp-roster-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  max-height: 11.5rem;
+  overflow: auto;
+}
+
+.msp-roster-row {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) auto;
+  gap: 0.45rem;
+  align-items: center;
+  width: 100%;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  padding: 0.3rem 0.4rem;
+  cursor: pointer;
+}
+
+.msp-roster-row:hover {
+  background: var(--accent-soft);
+}
+
+.msp-roster-row.is-active {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  background: var(--accent-soft);
+}
+
+.msp-roster-row-avatar {
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  object-fit: cover;
+  background: var(--bg);
+  border: 1px solid var(--border);
+}
+
+.msp-roster-row-avatar.is-fallback {
+  display: grid;
+  place-items: center;
+  font-size: 0.65rem;
+  font-weight: 650;
+  color: var(--accent);
+}
+
+.msp-roster-row-main {
+  min-width: 0;
+}
+
+.msp-roster-row-name {
+  font-size: 0.8rem;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.msp-roster-row-meta {
+  margin-top: 0.1rem;
+  font-size: 0.68rem;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.msp-roster-row-files {
+  font-size: 0.68rem;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.msp-grade-panel {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.55rem 0.7rem;
+  box-shadow: 0 4px 16px var(--shadow);
+  display: grid;
+  gap: 0.35rem;
+}
+
+.msp-grade-label {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.msp-grade-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.msp-grade-input {
+  width: 5.5rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.9rem;
+  padding: 0.35rem 0.5rem;
+}
+
+.msp-grade-input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.msp-grade-max {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.msp-grade-hint {
+  margin: 0;
+  font-size: 0.72rem;
 }
 
 .msp-banner p {

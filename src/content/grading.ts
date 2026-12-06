@@ -6,17 +6,34 @@ import {
   detectUserIdFromHref,
 } from '../lib/moodleContext'
 import { getAssignmentPref, getSettings } from '../lib/settings'
-import type {
-  ExtensionMessage,
-  ExtensionResponse,
-  SubmissionFile,
-  UserSettings,
+import {
+  STORAGE_KEYS,
+  type ExtensionMessage,
+  type ExtensionResponse,
+  type ResumeRosterState,
+  type RosterStudent,
+  type SubmissionFile,
+  type UserSettings,
 } from '../lib/types'
 import {
   createAutoPreviewState,
   decideAutoPreview,
   type AutoPreviewState,
 } from './autoPreview'
+import {
+  buildRosterPayload,
+  clickContinueToGrading,
+  detectRowUserId,
+  filesForRosterStudent,
+  findStudentRow,
+  isGradingTablePage,
+  isQuickGradingResultPage,
+  neighborPrefetchFiles,
+  parseIdentityFromFullnameText,
+  pickRowPrimaryFile,
+  primaryFileForStudent,
+  saveQuickGrade,
+} from './gradingTable'
 import {
   detectSubmissionLinks,
   type DetectedLink,
@@ -40,6 +57,12 @@ let autoPreviewEnabled = false
 let prefetchEnabled = true
 let settingsCache: UserSettings | undefined
 let stopped = false
+/** Selected Moodle userid while on the grading table (roster mode). */
+let selectedRosterUserid: string | undefined
+let lastRosterFingerprint = ''
+let lastSelectedPublishKey = ''
+/** Bumps on each roster select so stale async publishes cannot win. */
+let rosterSelectSeq = 0
 
 async function main(): Promise<void> {
   if (!isExtensionAlive()) return
@@ -61,22 +84,50 @@ async function main(): Promise<void> {
     return
   }
 
+  // After Save, Moodle shows "grade changes were saved" + Continue — skip it.
+  // Strict: never run on action=grading (that caused an infinite reload loop).
+  if (!isGradingTablePage() && isQuickGradingResultPage()) {
+    if (clickContinueToGrading(document)) return
+  }
+
   injectStyles()
   decorateLinks()
-  maybeAutoPreview()
-  void publishSubmissionList()
+  void syncPageState()
 
   try {
     chrome.runtime.onMessage.addListener((message: ExtensionMessage, _sender, sendResponse) => {
       if (stopped || !isExtensionAlive()) return
-      if (message.type !== 'NAVIGATE_STUDENT') return
-      void navigateStudent(message.direction)
-        .then(sendResponse)
-        .catch((error: unknown) => {
-          const text = error instanceof Error ? error.message : 'Navigate failed'
-          sendResponse({ ok: false, error: text })
-        })
-      return true
+      if (message.type === 'NAVIGATE_STUDENT') {
+        void navigateStudent(message.direction)
+          .then(sendResponse)
+          .catch((error: unknown) => {
+            const text = error instanceof Error ? error.message : 'Navigate failed'
+            sendResponse({ ok: false, error: text })
+          })
+        return true
+      }
+      if (message.type === 'SELECT_ROSTER_STUDENT') {
+        void selectRosterStudent(message.userid)
+          .then(sendResponse)
+          .catch((error: unknown) => {
+            const text = error instanceof Error ? error.message : 'Select failed'
+            sendResponse({ ok: false, error: text })
+          })
+        return true
+      }
+      if (message.type === 'SAVE_QUICK_GRADE') {
+        void (async () => {
+          try {
+            await stashResumeRosterUserid(message.userid)
+            sendResponse(saveQuickGrade(document, message.userid, message.grade))
+          } catch (error: unknown) {
+            const text = error instanceof Error ? error.message : 'Save failed'
+            sendResponse({ ok: false, error: text })
+          }
+        })()
+        return true
+      }
+      return
     })
   } catch {
     return
@@ -107,11 +158,32 @@ async function main(): Promise<void> {
     decorateTimer = window.setTimeout(() => {
       if (!isExtensionAlive()) return
       decorateLinks()
-      maybeAutoPreview()
-      void publishSubmissionList()
+      void syncPageState()
     }, DEBOUNCE_MS)
   })
   observer.observe(document.documentElement, { childList: true, subtree: true })
+}
+
+async function syncPageState(): Promise<void> {
+  if (isGradingTablePage()) {
+    await publishRosterAndSelection()
+    return
+  }
+  if (lastRosterFingerprint !== '' || selectedRosterUserid) {
+    selectedRosterUserid = undefined
+    lastRosterFingerprint = ''
+    lastSelectedPublishKey = ''
+    try {
+      await chrome.runtime.sendMessage({
+        type: 'ROSTER_UPDATE',
+        students: [],
+      } satisfies ExtensionMessage)
+    } catch (error) {
+      if (isContextInvalidated(error)) stopped = true
+    }
+  }
+  maybeAutoPreview()
+  await publishSubmissionList()
 }
 
 function isExtensionAlive(): boolean {
@@ -156,6 +228,7 @@ function injectStyles(): void {
 function decorateLinks(): void {
   if (!isExtensionAlive()) return
   const links = detectSubmissionLinks(document)
+  const tableMode = isGradingTablePage()
   for (const link of links) {
     if (link.anchor.getAttribute(BUTTON_ATTR) === '1') continue
     const next = link.anchor.nextElementSibling
@@ -176,7 +249,11 @@ function decorateLinks(): void {
     button.addEventListener('click', (event) => {
       event.preventDefault()
       event.stopPropagation()
-      void requestPreview(link.url, link.filename)
+      if (tableMode) {
+        void requestPreviewFromTableRow(link)
+      } else {
+        void requestPreview(link.url, link.filename)
+      }
     })
 
     link.anchor.insertAdjacentElement('afterend', button)
@@ -305,13 +382,336 @@ async function requestPreview(url: string, filename: string): Promise<void> {
   }
 }
 
+async function stashResumeRosterUserid(userid: string): Promise<void> {
+  if (!/^\d+$/.test(userid)) return
+  const state: ResumeRosterState = {
+    userid,
+    cmid: detectCmid(),
+    updatedAt: Date.now(),
+  }
+  try {
+    await chrome.storage.session.set({ [STORAGE_KEYS.resumeRosterUserid]: state })
+  } catch {
+    // session stash is best-effort
+  }
+}
+
+async function consumeResumeRosterUserid(students: RosterStudent[]): Promise<string | undefined> {
+  try {
+    const result = await chrome.storage.session.get(STORAGE_KEYS.resumeRosterUserid)
+    const stashed = result[STORAGE_KEYS.resumeRosterUserid] as ResumeRosterState | undefined
+    await chrome.storage.session.remove(STORAGE_KEYS.resumeRosterUserid)
+    if (!stashed?.userid || !/^\d+$/.test(stashed.userid)) return undefined
+    if (stashed.cmid && detectCmid() && stashed.cmid !== detectCmid()) return undefined
+    // Ignore stale resumes older than 2 minutes.
+    if (Date.now() - stashed.updatedAt > 2 * 60 * 1000) return undefined
+    if (!students.some((s) => s.userid === stashed.userid)) return undefined
+    return stashed.userid
+  } catch {
+    return undefined
+  }
+}
+
+async function publishRosterAndSelection(): Promise<void> {
+  if (!isExtensionAlive()) return
+  const payload = buildRosterPayload(document)
+  const fingerprint = payload.students
+    .map((s) => `${s.userid}:${s.files.map((f) => f.url).join(',')}:${s.grade ?? ''}`)
+    .join('|')
+
+  const resumed = await consumeResumeRosterUserid(payload.students)
+  if (resumed) {
+    selectedRosterUserid = resumed
+    // Force republish/preview after Moodle's Continue redirect.
+    lastSelectedPublishKey = ''
+    lastRosterFingerprint = ''
+  }
+
+  if (!selectedRosterUserid || !payload.students.some((s) => s.userid === selectedRosterUserid)) {
+    selectedRosterUserid =
+      payload.students.find((s) => s.files.length > 0)?.userid ?? payload.students[0]?.userid
+  }
+
+  if (fingerprint !== lastRosterFingerprint) {
+    lastRosterFingerprint = fingerprint
+    const message: ExtensionMessage = {
+      type: 'ROSTER_UPDATE',
+      cmid: payload.cmid,
+      students: payload.students,
+      selectedUserid: selectedRosterUserid,
+    }
+    try {
+      await chrome.runtime.sendMessage(message)
+    } catch (error) {
+      if (isContextInvalidated(error)) {
+        stopped = true
+        return
+      }
+    }
+  }
+
+  if (selectedRosterUserid) {
+    const selectedKey = `${selectedRosterUserid}::${payload.students
+      .find((s) => s.userid === selectedRosterUserid)
+      ?.files.map((f) => f.url)
+      .join(',') ?? ''}`
+    if (selectedKey !== lastSelectedPublishKey) {
+      lastSelectedPublishKey = selectedKey
+      await publishSelectedRosterStudent(payload.students, selectedRosterUserid, {
+        previewIfAuto: true,
+      })
+    }
+  }
+}
+
+async function selectRosterStudent(userid: string): Promise<ExtensionResponse> {
+  if (!isGradingTablePage()) {
+    return { ok: false, error: 'Open the View all submissions page to use the roster.' }
+  }
+  const payload = buildRosterPayload(document)
+  const student = payload.students.find((s) => s.userid === userid)
+  if (!student) {
+    return { ok: false, error: 'Student not found on this grading page.' }
+  }
+  const seq = ++rosterSelectSeq
+  selectedRosterUserid = userid
+  lastRosterFingerprint = ''
+  lastSelectedPublishKey = `${userid}::${student.files.map((f) => f.url).join(',')}`
+  const rosterMessage: ExtensionMessage = {
+    type: 'ROSTER_UPDATE',
+    cmid: payload.cmid,
+    students: payload.students,
+    selectedUserid: userid,
+  }
+  try {
+    await chrome.runtime.sendMessage(rosterMessage)
+  } catch (error) {
+    if (isContextInvalidated(error)) {
+      stopped = true
+      return { ok: false, error: 'Extension context invalidated' }
+    }
+  }
+  if (seq !== rosterSelectSeq) return { ok: true }
+  await publishSelectedRosterStudent(payload.students, userid, {
+    previewIfAuto: true,
+    forcePreview: true,
+    seq,
+  })
+  return { ok: true }
+}
+
+async function publishSelectedRosterStudent(
+  students: RosterStudent[],
+  userid: string,
+  options: { previewIfAuto?: boolean; forcePreview?: boolean; seq?: number } = {},
+): Promise<void> {
+  const student = students.find((s) => s.userid === userid)
+  if (!student || !isExtensionAlive()) return
+  if (options.seq != null && options.seq !== rosterSelectSeq) return
+  if (selectedRosterUserid && selectedRosterUserid !== userid) return
+
+  const files = filesForRosterStudent(student)
+  const studentKey = `user:${userid}`
+  const studentLabel = student.idnumber
+    ? `${student.idnumber} ${student.name}`
+    : student.name
+  const cmid = detectCmid()
+  const row = findStudentRow(document, userid)
+  const primary =
+    (row ? pickRowPrimaryFile(row) : undefined) ?? primaryFileForStudent(student)
+
+  const plan = planSubmissionListPublish(
+    listPublishState,
+    studentKey,
+    files.map((file) => file.url),
+  )
+  listPublishState = plan.state
+
+  let publishFiles: SubmissionFile[]
+  switch (plan.action) {
+    case 'clear-stale':
+    case 'hold-stale':
+      publishFiles = []
+      break
+    case 'publish':
+      publishFiles = files
+      break
+    default: {
+      const _exhaustive: never = plan.action
+      return _exhaustive
+    }
+  }
+
+  if (options.seq != null && options.seq !== rosterSelectSeq) return
+
+  const listMessage: ExtensionMessage = {
+    type: 'SUBMISSION_LIST',
+    files: publishFiles,
+    activeUrl: plan.action === 'publish' ? primary?.url : undefined,
+    studentKey,
+    studentLabel,
+    userid,
+    cmid,
+  }
+  try {
+    await chrome.runtime.sendMessage(listMessage)
+  } catch (error) {
+    if (isContextInvalidated(error)) {
+      stopped = true
+      return
+    }
+  }
+
+  if (options.seq != null && options.seq !== rosterSelectSeq) return
+  if (selectedRosterUserid && selectedRosterUserid !== userid) return
+
+  const shouldPreview =
+    Boolean(primary) &&
+    (options.forcePreview || (options.previewIfAuto && autoPreviewEnabled))
+  if (shouldPreview && primary) {
+    const decision = decideAutoPreview(autoPreviewState, studentKey, primary.url)
+    autoPreviewState = decision.state
+    if (options.forcePreview || decision.preview) {
+      await requestPreviewForStudent(primary, files, studentKey, studentLabel, userid, cmid)
+    }
+  } else if (files.length === 0) {
+    // Ensure previous student's bytes do not linger when this student has no files.
+    try {
+      await chrome.runtime.sendMessage({
+        type: 'SUBMISSION_LIST',
+        files: [],
+        studentKey,
+        studentLabel,
+        userid,
+        cmid,
+      } satisfies ExtensionMessage)
+    } catch {
+      // ignore
+    }
+  }
+
+  if (options.seq != null && options.seq !== rosterSelectSeq) return
+
+  if (prefetchEnabled && primary) {
+    const siblingFiles = files.filter((f) => f.url !== primary.url).slice(0, 3)
+    const neighborFiles = neighborPrefetchFiles(students, userid, 2)
+    const prefetch = [...siblingFiles, ...neighborFiles]
+    if (prefetch.length > 0) {
+      void chrome.runtime
+        .sendMessage({
+          type: 'PREFETCH_FILES',
+          files: prefetch,
+          studentKey,
+        } satisfies ExtensionMessage)
+        .catch(() => undefined)
+    }
+  }
+}
+
+async function requestPreviewFromTableRow(link: DetectedLink): Promise<void> {
+  const row = link.anchor.closest('tr')
+  if (!row) {
+    await requestPreview(link.url, link.filename)
+    return
+  }
+  const userid = detectRowUserId(row)
+  if (!userid) {
+    await requestPreview(link.url, link.filename)
+    return
+  }
+  const payload = buildRosterPayload(document)
+  const identity = parseIdentityFromFullnameText(
+    row.querySelector('img.userpicture')?.getAttribute('title') ??
+      row.querySelector('img.userpicture')?.getAttribute('alt') ??
+      '',
+  )
+  const fallbackStudent: RosterStudent = {
+    userid,
+    name: identity.name || `User ${userid}`,
+    idnumber: identity.idnumber,
+    files: rankSubmissionLinks(detectSubmissionLinks(row)).map((l) => ({
+      url: l.url,
+      filename: l.filename,
+    })),
+  }
+  const student = payload.students.find((s) => s.userid === userid) ?? fallbackStudent
+
+  selectedRosterUserid = userid
+  const seq = ++rosterSelectSeq
+  lastSelectedPublishKey = `${userid}::${student.files.map((f) => f.url).join(',')}`
+  await publishSelectedRosterStudent(payload.students.length ? payload.students : [student], userid, {
+    forcePreview: true,
+    seq,
+  })
+  // Prefer the clicked file once the student context is published.
+  if (seq === rosterSelectSeq) {
+    await requestPreviewForStudent(
+      { url: link.url, filename: link.filename },
+      student.files,
+      `user:${userid}`,
+      student.idnumber ? `${student.idnumber} ${student.name}` : student.name,
+      userid,
+      detectCmid(),
+    )
+  }
+}
+
+async function requestPreviewForStudent(
+  file: SubmissionFile,
+  files: SubmissionFile[],
+  studentKey: string,
+  studentLabel: string,
+  userid: string,
+  cmid: string | undefined,
+): Promise<void> {
+  const message: ExtensionMessage = {
+    type: 'PREVIEW_FILE',
+    file,
+    files,
+    studentKey,
+    studentLabel,
+    userid,
+    cmid,
+  }
+  try {
+    await chrome.runtime.sendMessage(message)
+  } catch (error) {
+    if (isContextInvalidated(error)) stopped = true
+  }
+}
+
 /**
  * Click Moodle's next/previous user control. Prefer explicit navigation
  * controls over arbitrary userid links so students are not skipped unsafely.
+ * On the grading table, move within the scraped roster instead.
  */
 export async function navigateStudent(
   direction: 'next' | 'prev',
 ): Promise<ExtensionResponse> {
+  if (isGradingTablePage()) {
+    const students = buildRosterPayload(document).students
+    if (students.length === 0) {
+      return { ok: false, error: 'No students found on this grading page.' }
+    }
+    const current =
+      selectedRosterUserid ??
+      students.find((s) => s.files.length > 0)?.userid ??
+      students[0]?.userid
+    const index = students.findIndex((s) => s.userid === current)
+    const nextIndex =
+      direction === 'next'
+        ? Math.min(students.length - 1, Math.max(0, index) + 1)
+        : Math.max(0, (index < 0 ? 0 : index) - 1)
+    const next = students[nextIndex]
+    if (!next || next.userid === current) {
+      return {
+        ok: false,
+        error: direction === 'next' ? 'Already on the last student' : 'Already on the first student',
+      }
+    }
+    return selectRosterStudent(next.userid)
+  }
+
   const control = findNavigateControl(document, direction, detectUserIdFromHref())
   if (!control) {
     return {

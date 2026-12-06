@@ -23,8 +23,10 @@ import {
   STORAGE_KEYS,
   type ExtensionMessage,
   type ExtensionResponse,
+  type GradingRosterState,
   type PendingPreview,
   type PreviewKind,
+  type RosterStudent,
   type SubmissionFile,
   type SubmissionListState,
   type ThemePreference,
@@ -34,7 +36,15 @@ import { renderPreview, type RenderResult } from '../preview/dispatch'
 
 const statusLine = document.getElementById('statusLine') as HTMLParagraphElement
 const studentLine = document.getElementById('studentLine') as HTMLParagraphElement
+const studentIds = document.getElementById('studentIds') as HTMLParagraphElement
+const studentAvatar = document.getElementById('studentAvatar') as HTMLImageElement
 const setupBanner = document.getElementById('setupBanner') as HTMLElement
+const rosterPanel = document.getElementById('rosterPanel') as HTMLElement
+const rosterList = document.getElementById('rosterList') as HTMLElement
+const gradePanel = document.getElementById('gradePanel') as HTMLElement
+const gradeInput = document.getElementById('gradeInput') as HTMLInputElement
+const gradeMaxLabel = document.getElementById('gradeMaxLabel') as HTMLElement
+const saveGradeBtn = document.getElementById('saveGradeBtn') as HTMLButtonElement
 const meta = document.getElementById('meta') as HTMLElement
 const fileNameEl = document.getElementById('fileName') as HTMLElement
 const fileKindEl = document.getElementById('fileKind') as HTMLElement
@@ -76,6 +86,9 @@ let secondaryAbort: AbortController | undefined
 let notesSaveTimer: number | undefined
 let reviewedUrls = new Set<string>()
 let reviewedStorageKeyCurrent = ''
+let rosterStudents: RosterStudent[] = []
+let rosterSelectedUserid: string | undefined
+let savingGrade = false
 
 interface LoadingUi {
   root: HTMLElement
@@ -131,6 +144,16 @@ async function boot(): Promise<void> {
     }, 400)
   })
 
+  saveGradeBtn.addEventListener('click', () => {
+    void saveQuickGradeFromPanel()
+  })
+  gradeInput.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') {
+      event.preventDefault()
+      void saveQuickGradeFromPanel()
+    }
+  })
+
   window.addEventListener('keydown', (event) => {
     if (isTypingTarget(event.target)) return
     if (event.altKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
@@ -166,6 +189,7 @@ async function boot(): Promise<void> {
   updateSplitUi()
 
   await refreshSetupState()
+  await loadGradingRoster()
   await loadSubmissionList()
   await loadPendingPreview()
 
@@ -175,6 +199,9 @@ async function boot(): Promise<void> {
     }
     if (area === 'session' && changes[STORAGE_KEYS.submissionList]) {
       void loadSubmissionList()
+    }
+    if (area === 'session' && changes[STORAGE_KEYS.gradingRoster]) {
+      void loadGradingRoster()
     }
     if (area === 'sync' && changes[STORAGE_KEYS.hostConfig]) {
       void refreshSetupState()
@@ -293,9 +320,17 @@ async function loadSubmissionList(): Promise<void> {
   if (list.cmid) currentCmid = list.cmid
   currentStudentLabel = list.studentLabel
   currentUserid = list.userid
+  if (list.userid && rosterStudents.some((s) => s.userid === list.userid)) {
+    rosterSelectedUserid = list.userid
+    renderRosterList()
+  }
   renderStudentLine()
   await refreshReviewed(previousStudentKey !== currentStudentKey)
   renderFileStrip(list.activeUrl ?? currentUrl)
+  if (list.files.length === 0) {
+    clearPreviewForStudentSwitch('No submission files for this student.')
+    statusLine.textContent = 'No submission files for this student'
+  }
   await refreshNotesPanel()
 }
 
@@ -793,27 +828,289 @@ function kindLabel(kind: PreviewKind, bytes: number): string {
   }
 }
 
+function selectedRosterStudent(): RosterStudent | undefined {
+  const userid = rosterSelectedUserid ?? currentUserid
+  if (!userid) return undefined
+  return rosterStudents.find((s) => s.userid === userid)
+}
+
 function renderStudentLine(): void {
-  if (currentStudentLabel && currentUserid) {
-    studentLine.textContent = `${currentStudentLabel} · user ${currentUserid}`
+  const rosterStudent = selectedRosterStudent()
+  const label = rosterStudent?.name ?? currentStudentLabel
+  const userid = rosterStudent?.userid ?? currentUserid
+  const idnumber = rosterStudent?.idnumber
+
+  if (label) {
+    studentLine.textContent = label
     studentLine.classList.remove('is-empty')
+  } else if (userid) {
+    studentLine.textContent = `User ${userid}`
+    studentLine.classList.remove('is-empty')
+  } else {
+    studentLine.textContent = 'No student selected'
+    studentLine.classList.add('is-empty')
+  }
+
+  const idParts: string[] = []
+  if (idnumber) idParts.push(`ID ${idnumber}`)
+  if (userid) idParts.push(`user ${userid}`)
+  if (idParts.length > 0) {
+    studentIds.hidden = false
+    studentIds.textContent = idParts.join(' · ')
+    studentIds.classList.remove('is-empty')
+  } else {
+    studentIds.hidden = true
+    studentIds.textContent = ''
+    studentIds.classList.add('is-empty')
+  }
+
+  const avatarUrl = rosterStudent?.profileImageUrl
+  if (avatarUrl) {
+    studentAvatar.hidden = false
+    studentAvatar.src = avatarUrl
+    studentAvatar.alt = label ? `Photo of ${label}` : ''
+  } else {
+    studentAvatar.hidden = true
+    studentAvatar.removeAttribute('src')
+    studentAvatar.alt = ''
+  }
+
+  renderGradePanel(rosterStudent)
+}
+
+function renderGradePanel(student: RosterStudent | undefined): void {
+  if (!student || rosterStudents.length === 0) {
+    gradePanel.hidden = true
     return
   }
-  if (currentStudentLabel) {
-    studentLine.textContent = currentStudentLabel
-    studentLine.classList.remove('is-empty')
+  gradePanel.hidden = false
+  if (document.activeElement !== gradeInput) {
+    gradeInput.value = student.grade ?? ''
+  }
+  gradeMaxLabel.textContent = student.gradeMax ? `/ ${student.gradeMax}` : ''
+  saveGradeBtn.disabled = savingGrade
+}
+
+async function loadGradingRoster(): Promise<void> {
+  const result = await chrome.storage.session.get(STORAGE_KEYS.gradingRoster)
+  const roster = result[STORAGE_KEYS.gradingRoster] as GradingRosterState | undefined
+  if (!roster?.students?.length) {
+    rosterStudents = []
+    rosterSelectedUserid = undefined
+    rosterPanel.hidden = true
+    gradePanel.hidden = true
+    rosterList.replaceChildren()
+    renderStudentLine()
     return
   }
-  if (currentUserid) {
-    studentLine.textContent = `User ${currentUserid}`
-    studentLine.classList.remove('is-empty')
+
+  rosterStudents = roster.students
+  rosterSelectedUserid = roster.selectedUserid
+  if (roster.cmid) currentCmid = roster.cmid
+  renderRosterList()
+  renderStudentLine()
+}
+
+function renderRosterList(): void {
+  if (rosterStudents.length === 0) {
+    rosterPanel.hidden = true
+    rosterList.replaceChildren()
     return
   }
-  studentLine.textContent = 'No student selected'
-  studentLine.classList.add('is-empty')
+  rosterPanel.hidden = false
+  rosterList.replaceChildren()
+  const activeId = rosterSelectedUserid ?? currentUserid
+
+  for (const student of rosterStudents) {
+    const row = document.createElement('button')
+    row.type = 'button'
+    row.className = 'msp-roster-row'
+    row.setAttribute('role', 'option')
+    const isActive = student.userid === activeId
+    row.classList.toggle('is-active', isActive)
+    row.setAttribute('aria-selected', isActive ? 'true' : 'false')
+
+    if (student.profileImageUrl) {
+      const img = document.createElement('img')
+      img.className = 'msp-roster-row-avatar'
+      img.src = student.profileImageUrl
+      img.alt = ''
+      img.width = 32
+      img.height = 32
+      row.appendChild(img)
+    } else {
+      const fallback = document.createElement('div')
+      fallback.className = 'msp-roster-row-avatar is-fallback'
+      fallback.textContent = initialsFor(student.name)
+      row.appendChild(fallback)
+    }
+
+    const main = document.createElement('div')
+    main.className = 'msp-roster-row-main'
+    const name = document.createElement('div')
+    name.className = 'msp-roster-row-name'
+    name.textContent = student.name
+    const metaLine = document.createElement('div')
+    metaLine.className = 'msp-roster-row-meta'
+    const bits = [
+      student.idnumber ? `ID ${student.idnumber}` : null,
+      `user ${student.userid}`,
+      student.grade != null && student.grade !== ''
+        ? `grade ${student.grade}${student.gradeMax ? `/${student.gradeMax}` : ''}`
+        : null,
+    ].filter(Boolean)
+    metaLine.textContent = bits.join(' · ')
+    main.append(name, metaLine)
+
+    const files = document.createElement('div')
+    files.className = 'msp-roster-row-files'
+    files.textContent =
+      student.files.length === 0
+        ? 'No files'
+        : student.files.length === 1
+          ? '1 file'
+          : `${student.files.length} files`
+
+    row.append(main, files)
+    row.addEventListener('click', () => {
+      void selectRosterStudent(student.userid)
+    })
+    rosterList.appendChild(row)
+  }
+}
+
+function initialsFor(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean)
+  if (parts.length === 0) return '?'
+  if (parts.length === 1) return parts[0]!.slice(0, 2).toUpperCase()
+  return `${parts[0]![0] ?? ''}${parts[1]![0] ?? ''}`.toUpperCase()
+}
+
+function clearPreviewForStudentSwitch(
+  message = 'Loading this student’s submission…',
+): void {
+  renderGeneration += 1
+  secondaryGeneration += 1
+  renderAbort?.abort()
+  secondaryAbort?.abort()
+  cleanupCurrent?.()
+  cleanupCurrent = undefined
+  cleanupSecondary?.()
+  cleanupSecondary = undefined
+  submissionFiles = []
+  currentUrl = ''
+  secondaryUrl = ''
+  lastPreviewKey = ''
+  fileStrip.hidden = true
+  fileStripList.replaceChildren()
+  meta.hidden = true
+  toolbar.hidden = true
+  previewRoot.replaceChildren()
+  const waiting = document.createElement('p')
+  waiting.className = 'msp-empty'
+  waiting.textContent = message
+  previewRoot.appendChild(waiting)
+  if (dualPane) {
+    previewRootSecondary.replaceChildren()
+    const empty = document.createElement('p')
+    empty.className = 'msp-empty'
+    empty.textContent = 'Select another file from the strip for the second pane.'
+    previewRootSecondary.appendChild(empty)
+  }
+}
+
+async function selectRosterStudent(userid: string): Promise<void> {
+  const previousUserid = rosterSelectedUserid ?? currentUserid
+  rosterSelectedUserid = userid
+  currentUserid = userid
+  const student = rosterStudents.find((s) => s.userid === userid)
+  currentStudentKey = `user:${userid}`
+  currentStudentLabel = student
+    ? student.idnumber
+      ? `${student.idnumber} ${student.name}`
+      : student.name
+    : undefined
+  if (previousUserid !== userid) {
+    clearPreviewForStudentSwitch()
+  }
+  renderRosterList()
+  renderStudentLine()
+  statusLine.textContent = 'Loading student…'
+  const message: ExtensionMessage = { type: 'SELECT_ROSTER_STUDENT', userid }
+  try {
+    const response = (await chrome.runtime.sendMessage(message)) as ExtensionResponse | undefined
+    if (!response?.ok) {
+      statusLine.textContent =
+        response && 'error' in response && response.error
+          ? response.error
+          : 'Could not select student'
+      return
+    }
+    statusLine.textContent = 'Student selected'
+  } catch (error) {
+    statusLine.textContent =
+      error instanceof Error ? error.message : 'Could not select student'
+  }
+}
+
+async function saveQuickGradeFromPanel(): Promise<void> {
+  const student = selectedRosterStudent()
+  if (!student) {
+    statusLine.textContent = 'Select a student first'
+    return
+  }
+  const grade = gradeInput.value.trim()
+  savingGrade = true
+  saveGradeBtn.disabled = true
+  statusLine.textContent = 'Saving grade to Moodle…'
+  const message: ExtensionMessage = {
+    type: 'SAVE_QUICK_GRADE',
+    userid: student.userid,
+    grade,
+  }
+  try {
+    const response = (await chrome.runtime.sendMessage(message)) as ExtensionResponse | undefined
+    if (!response?.ok) {
+      statusLine.textContent =
+        response && 'error' in response && response.error
+          ? response.error
+          : 'Could not save grade'
+      return
+    }
+    statusLine.textContent = 'Grade saved — returning to the grading table…'
+    const idx = rosterStudents.findIndex((s) => s.userid === student.userid)
+    if (idx >= 0) {
+      rosterStudents[idx] = { ...rosterStudents[idx]!, grade }
+      renderRosterList()
+    }
+  } catch (error) {
+    statusLine.textContent =
+      error instanceof Error ? error.message : 'Could not save grade'
+  } finally {
+    savingGrade = false
+    saveGradeBtn.disabled = false
+  }
 }
 
 async function navigateStudent(direction: 'next' | 'prev'): Promise<void> {
+  if (rosterStudents.length > 0) {
+    const current = rosterSelectedUserid ?? currentUserid
+    const index = rosterStudents.findIndex((s) => s.userid === current)
+    const start = index >= 0 ? index : 0
+    const nextIndex =
+      direction === 'next'
+        ? Math.min(rosterStudents.length - 1, start + 1)
+        : Math.max(0, start - 1)
+    const next = rosterStudents[nextIndex]
+    if (!next || next.userid === current) {
+      statusLine.textContent =
+        direction === 'next' ? 'Already on the last student' : 'Already on the first student'
+      return
+    }
+    await selectRosterStudent(next.userid)
+    return
+  }
+
   const message: ExtensionMessage = { type: 'NAVIGATE_STUDENT', direction }
   try {
     const response = (await chrome.runtime.sendMessage(message)) as ExtensionResponse | undefined

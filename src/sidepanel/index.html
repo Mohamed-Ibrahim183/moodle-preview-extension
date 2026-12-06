@@ -10,9 +10,15 @@
     <header class="msp-header">
       <div class="msp-brand">
         <img class="msp-logo" src="/icons/icon48.png" alt="" width="28" height="28" />
-        <div>
+        <div class="msp-brand-text">
           <h1>Submission Preview</h1>
-          <p class="msp-student-line is-empty" id="studentLine">No student selected</p>
+          <div class="msp-student-header" id="studentHeader">
+            <img class="msp-student-avatar" id="studentAvatar" alt="" hidden width="36" height="36" />
+            <div class="msp-student-header-text">
+              <p class="msp-student-line is-empty" id="studentLine">No student selected</p>
+              <p class="msp-student-ids is-empty" id="studentIds" hidden></p>
+            </div>
+          </div>
           <p class="msp-muted" id="statusLine">Waiting for a file…</p>
         </div>
       </div>
@@ -57,6 +63,29 @@
         Set your Moodle site URL and grant access so Preview buttons appear on grading pages.
       </p>
       <button type="button" class="msp-button" id="openOptionsBanner">Open options</button>
+    </section>
+
+    <section id="rosterPanel" class="msp-roster" hidden>
+      <div class="msp-roster-label">Students on this page</div>
+      <div id="rosterList" class="msp-roster-list" role="listbox" aria-label="Students"></div>
+    </section>
+
+    <section id="gradePanel" class="msp-grade-panel" hidden>
+      <label class="msp-grade-label" for="gradeInput">Grade</label>
+      <div class="msp-grade-row">
+        <input
+          id="gradeInput"
+          class="msp-grade-input"
+          type="text"
+          inputmode="decimal"
+          autocomplete="off"
+          placeholder="—"
+          aria-describedby="gradeMaxLabel"
+        />
+        <span class="msp-grade-max" id="gradeMaxLabel"></span>
+        <button type="button" class="msp-button" id="saveGradeBtn">Save to Moodle</button>
+      </div>
+      <p class="msp-muted msp-grade-hint">Writes Moodle quick grading and clicks Save on the open page.</p>
     </section>
 
     <section id="fileStrip" class="msp-file-strip" hidden>

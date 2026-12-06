@@ -13,7 +13,9 @@ import {
   STORAGE_KEYS,
   type ExtensionMessage,
   type ExtensionResponse,
+  type GradingRosterState,
   type PendingPreview,
+  type RosterStudent,
   type SubmissionFile,
   type SubmissionListState,
 } from './lib/types'
@@ -85,7 +87,9 @@ async function handleMessage(
         }
       }
     }
-    case 'NAVIGATE_STUDENT': {
+    case 'NAVIGATE_STUDENT':
+    case 'SELECT_ROSTER_STUDENT':
+    case 'SAVE_QUICK_GRADE': {
       if (typeof lastGradingTabId !== 'number') {
         return { ok: false, error: 'No grading tab' }
       }
@@ -96,9 +100,27 @@ async function handleMessage(
         )) as ExtensionResponse | undefined
         return response ?? { ok: false, error: 'No response from grading tab' }
       } catch (error) {
-        const text = error instanceof Error ? error.message : 'Navigate failed'
+        const text = error instanceof Error ? error.message : 'Grading tab message failed'
         return { ok: false, error: text }
       }
+    }
+    case 'ROSTER_UPDATE': {
+      rememberGradingTab(sender)
+      openSidePanelSync(sender)
+      const students = sanitizeRosterStudents(message.students)
+      const selectedUserid =
+        typeof message.selectedUserid === 'string' &&
+        /^\d+$/.test(message.selectedUserid) &&
+        students.some((s) => s.userid === message.selectedUserid)
+          ? message.selectedUserid
+          : students[0]?.userid
+      await storeGradingRoster({
+        cmid: message.cmid,
+        students,
+        selectedUserid,
+        updatedAt: Date.now(),
+      })
+      return { ok: true }
     }
     case 'SUBMISSION_LIST': {
       rememberGradingTab(sender)
@@ -390,6 +412,53 @@ function sanitizeFiles(files: SubmissionFile[] | undefined): SubmissionFile[] {
     })
   }
   return out
+}
+
+function sanitizeRosterStudents(students: RosterStudent[] | undefined): RosterStudent[] {
+  if (!Array.isArray(students)) return []
+  const seen = new Set<string>()
+  const out: RosterStudent[] = []
+  for (const student of students) {
+    if (!student || typeof student.userid !== 'string' || !/^\d+$/.test(student.userid)) {
+      continue
+    }
+    if (seen.has(student.userid)) continue
+    seen.add(student.userid)
+    out.push({
+      userid: student.userid,
+      name:
+        typeof student.name === 'string' && student.name.trim()
+          ? student.name.trim()
+          : `User ${student.userid}`,
+      idnumber:
+        typeof student.idnumber === 'string' && student.idnumber.trim()
+          ? student.idnumber.trim()
+          : undefined,
+      profileImageUrl:
+        typeof student.profileImageUrl === 'string' &&
+        /^https?:\/\//i.test(student.profileImageUrl)
+          ? student.profileImageUrl
+          : undefined,
+      grade:
+        typeof student.grade === 'string' && student.grade.trim()
+          ? student.grade.trim()
+          : undefined,
+      gradeMax:
+        typeof student.gradeMax === 'string' && student.gradeMax.trim()
+          ? student.gradeMax.trim()
+          : undefined,
+      status:
+        typeof student.status === 'string' && student.status.trim()
+          ? student.status.trim()
+          : undefined,
+      files: sanitizeFiles(student.files),
+    })
+  }
+  return out
+}
+
+async function storeGradingRoster(state: GradingRosterState): Promise<void> {
+  await chrome.storage.session.set({ [STORAGE_KEYS.gradingRoster]: state })
 }
 
 async function storeSubmissionList(state: SubmissionListState): Promise<void> {
