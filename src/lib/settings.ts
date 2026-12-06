@@ -1,6 +1,8 @@
 import {
   DEFAULT_PDF_MAX_PAGES,
+  DEFAULT_PREFETCH_WINDOW,
   MAX_PDF_MAX_PAGES,
+  MAX_PREFETCH_WINDOW,
   STORAGE_KEYS,
   type AssignmentPref,
   type PreviewKind,
@@ -11,6 +13,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   autoPreview: false,
   theme: 'system',
   prefetch: true,
+  prefetchWindow: DEFAULT_PREFETCH_WINDOW,
   pdfMaxPages: DEFAULT_PDF_MAX_PAGES,
   dualPane: false,
   assignmentPrefs: {},
@@ -38,12 +41,20 @@ export function normalizeSettings(stored?: Partial<UserSettings> | null): UserSe
   if (!Number.isFinite(pdfMaxPages)) pdfMaxPages = DEFAULT_PDF_MAX_PAGES
   pdfMaxPages = Math.min(MAX_PDF_MAX_PAGES, Math.max(1, Math.floor(pdfMaxPages)))
 
+  let prefetchWindow = Number(stored?.prefetchWindow ?? DEFAULT_PREFETCH_WINDOW)
+  if (!Number.isFinite(prefetchWindow)) prefetchWindow = DEFAULT_PREFETCH_WINDOW
+  prefetchWindow = Math.min(
+    MAX_PREFETCH_WINDOW,
+    Math.max(1, Math.floor(prefetchWindow)),
+  )
+
   return {
     autoPreview: Boolean(stored?.autoPreview ?? DEFAULT_SETTINGS.autoPreview),
     theme: stored?.theme === 'light' || stored?.theme === 'dark' || stored?.theme === 'system'
       ? stored.theme
       : DEFAULT_SETTINGS.theme,
     prefetch: typeof stored?.prefetch === 'boolean' ? stored.prefetch : DEFAULT_SETTINGS.prefetch,
+    prefetchWindow,
     pdfMaxPages,
     dualPane: typeof stored?.dualPane === 'boolean' ? stored.dualPane : DEFAULT_SETTINGS.dualPane,
     assignmentPrefs,

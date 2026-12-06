@@ -28,7 +28,8 @@ import {
   findStudentRow,
   isGradingTablePage,
   isQuickGradingResultPage,
-  neighborPrefetchFiles,
+  aheadPrefetchFiles,
+  saveQuickGradesBulk,
   parseIdentityFromFullnameText,
   pickRowPrimaryFile,
   primaryFileForStudent,
@@ -118,12 +119,32 @@ async function main(): Promise<void> {
       if (message.type === 'SAVE_QUICK_GRADE') {
         void (async () => {
           try {
-            await stashResumeRosterUserid(message.userid)
+            const resume =
+              typeof message.resumeUserid === 'string' && /^\d+$/.test(message.resumeUserid)
+                ? message.resumeUserid
+                : message.userid
+            await stashResumeRosterUserid(resume)
             sendResponse(
               saveQuickGrade(document, message.userid, message.grade, message.comment),
             )
           } catch (error: unknown) {
             const text = error instanceof Error ? error.message : 'Save failed'
+            sendResponse({ ok: false, error: text })
+          }
+        })()
+        return true
+      }
+      if (message.type === 'SAVE_QUICK_GRADES_BULK') {
+        void (async () => {
+          try {
+            const resume =
+              typeof message.resumeUserid === 'string' && /^\d+$/.test(message.resumeUserid)
+                ? message.resumeUserid
+                : message.items[0]?.userid
+            if (resume) await stashResumeRosterUserid(resume)
+            sendResponse(saveQuickGradesBulk(document, message.items))
+          } catch (error: unknown) {
+            const text = error instanceof Error ? error.message : 'Bulk save failed'
             sendResponse({ ok: false, error: text })
           }
         })()
@@ -494,10 +515,15 @@ async function selectRosterStudent(userid: string): Promise<ExtensionResponse> {
     }
   }
   if (seq !== rosterSelectSeq) return { ok: true }
-  await publishSelectedRosterStudent(payload.students, userid, {
+  // Do not await publish/preview here. Background is already awaiting this
+  // SELECT response; nesting PREVIEW_FILE/SUBMISSION_LIST can stall the SW
+  // round-trip and leave the side panel stuck on Loading.
+  void publishSelectedRosterStudent(payload.students, userid, {
     previewIfAuto: true,
     forcePreview: true,
     seq,
+  }).catch((error: unknown) => {
+    if (isContextInvalidated(error)) stopped = true
   })
   return { ok: true }
 }
@@ -522,25 +548,36 @@ async function publishSelectedRosterStudent(
   const primary =
     (row ? pickRowPrimaryFile(row) : undefined) ?? primaryFileForStudent(student)
 
-  const plan = planSubmissionListPublish(
-    listPublishState,
-    studentKey,
-    files.map((file) => file.url),
-  )
-  listPublishState = plan.state
-
+  const fileUrls = files.map((file) => file.url)
+  // Explicit roster clicks must always publish this row's files. clear-stale/hold-stale
+  // is for grader URL/DOM lag; on the grading table it left the side panel stuck on Loading.
   let publishFiles: SubmissionFile[]
-  switch (plan.action) {
-    case 'clear-stale':
-    case 'hold-stale':
-      publishFiles = []
-      break
-    case 'publish':
-      publishFiles = files
-      break
-    default: {
-      const _exhaustive: never = plan.action
-      return _exhaustive
+  let activeUrl: string | undefined
+  if (options.forcePreview) {
+    publishFiles = files
+    activeUrl = primary?.url
+    listPublishState = {
+      lastStudentKey: studentKey,
+      lastUrlFingerprint: fileUrls.slice().sort().join('\n'),
+      suppressUntilUrlChange: null,
+    }
+  } else {
+    const plan = planSubmissionListPublish(listPublishState, studentKey, fileUrls)
+    listPublishState = plan.state
+    switch (plan.action) {
+      case 'clear-stale':
+      case 'hold-stale':
+        publishFiles = []
+        activeUrl = undefined
+        break
+      case 'publish':
+        publishFiles = files
+        activeUrl = primary?.url
+        break
+      default: {
+        const _exhaustive: never = plan.action
+        return _exhaustive
+      }
     }
   }
 
@@ -549,7 +586,7 @@ async function publishSelectedRosterStudent(
   const listMessage: ExtensionMessage = {
     type: 'SUBMISSION_LIST',
     files: publishFiles,
-    activeUrl: plan.action === 'publish' ? primary?.url : undefined,
+    activeUrl,
     studentKey,
     studentLabel,
     userid,
@@ -596,7 +633,8 @@ async function publishSelectedRosterStudent(
 
   if (prefetchEnabled && primary) {
     const siblingFiles = files.filter((f) => f.url !== primary.url).slice(0, 3)
-    const neighborFiles = neighborPrefetchFiles(students, userid, 2)
+    const windowSize = settingsCache?.prefetchWindow ?? 5
+    const neighborFiles = aheadPrefetchFiles(students, userid, windowSize)
     const prefetch = [...siblingFiles, ...neighborFiles]
     if (prefetch.length > 0) {
       void chrome.runtime

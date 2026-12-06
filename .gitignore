@@ -22,3 +22,6 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Cursor IDE local hook/session state (not project source)
+.cursor/hooks/state/

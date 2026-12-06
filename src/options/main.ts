@@ -20,6 +20,7 @@ const input = document.getElementById('moodleOrigin') as HTMLInputElement
 const status = document.getElementById('formStatus') as HTMLParagraphElement
 const autoPreview = document.getElementById('autoPreview') as HTMLInputElement
 const prefetch = document.getElementById('prefetch') as HTMLInputElement
+const prefetchWindow = document.getElementById('prefetchWindow') as HTMLInputElement
 const dualPane = document.getElementById('dualPane') as HTMLInputElement
 const pdfMaxPages = document.getElementById('pdfMaxPages') as HTMLInputElement
 const themeSelect = document.getElementById('themeSelect') as HTMLSelectElement
@@ -36,6 +37,7 @@ async function boot(): Promise<void> {
   applyTheme(settings.theme)
   autoPreview.checked = settings.autoPreview
   prefetch.checked = settings.prefetch
+  prefetchWindow.value = String(settings.prefetchWindow)
   dualPane.checked = settings.dualPane
   pdfMaxPages.value = String(settings.pdfMaxPages)
   themeSelect.value = settings.theme
@@ -65,6 +67,13 @@ async function boot(): Promise<void> {
 
   prefetch.addEventListener('change', () => {
     void saveSettings({ prefetch: prefetch.checked })
+  })
+
+  prefetchWindow.addEventListener('change', () => {
+    const value = Number(prefetchWindow.value)
+    void saveSettings({ prefetchWindow: value }).then((next) => {
+      prefetchWindow.value = String(next.prefetchWindow)
+    })
   })
 
   dualPane.addEventListener('change', () => {

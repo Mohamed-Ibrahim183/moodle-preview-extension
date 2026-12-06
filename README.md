@@ -26,6 +26,7 @@ Also included:
 - ZIP/RAR auto-opens the best member when possible
 - Optional dual pane (Alt-click / right-click a file chip)
 - Feedback comments per student (saved to Moodle with the grade; local draft while switching)
+- Dual grading modes: **One by one** (Save writes each grade to Moodle immediately) or **Bulk local** (Save locally, then **Send N to Moodle** in one quickgrading submit). Pending grades show on the roster; Options → Prefetch window controls how many students ahead to warm files.
 - Multiple Moodle site profiles in Options
 
 Files are fetched with your Moodle session and rendered **locally**. Nothing is uploaded to a third-party server.

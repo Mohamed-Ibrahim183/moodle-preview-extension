@@ -80,6 +80,28 @@ body {
   display: flex;
   gap: 0.45rem;
   align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.msp-mode-toggle {
+  display: inline-flex;
+  gap: 0.15rem;
+  padding: 0.1rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--surface) 80%, var(--border));
+}
+
+.msp-mode-toggle .msp-icon-btn {
+  font-size: 0.72rem;
+  padding: 0.28rem 0.45rem;
+}
+
+.msp-mode-toggle .msp-icon-btn.is-active {
+  background: var(--accent);
+  color: #fff;
+  border-color: transparent;
 }
 
 .msp-student-line {
@@ -254,6 +276,23 @@ body {
   font-size: 0.68rem;
   color: var(--muted);
   white-space: nowrap;
+}
+
+.msp-roster-row-pending {
+  font-size: 0.65rem;
+  font-weight: 650;
+  color: var(--accent);
+  white-space: nowrap;
+}
+
+.msp-roster-row.has-pending {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.msp-button-secondary {
+  background: transparent;
+  color: var(--accent);
+  border: 1px solid var(--accent);
 }
 
 .msp-grade-panel {

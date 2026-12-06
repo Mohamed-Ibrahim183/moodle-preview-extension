@@ -10,9 +10,11 @@ import {
   isGradingTablePage,
   isQuickGradingResultPage,
   isValidQuickGradeValue,
+  aheadPrefetchFiles,
   neighborPrefetchFiles,
   parseIdentityFromFullnameText,
   saveQuickGrade,
+  saveQuickGradesBulk,
   scrapeGradingTableRows,
 } from './gradingTable'
 import type { RosterStudent } from '../lib/types'
@@ -361,5 +363,115 @@ describe('neighborPrefetchFiles', () => {
       'a.pdf',
       'c.pdf',
     ])
+  })
+})
+
+describe('aheadPrefetchFiles', () => {
+  it('returns only next N primary files ahead', () => {
+    const students: RosterStudent[] = [
+      { userid: '1', name: 'A', files: [{ url: 'https://m/a.pdf', filename: 'a.pdf' }] },
+      { userid: '2', name: 'B', files: [{ url: 'https://m/b.pdf', filename: 'b.pdf' }] },
+      { userid: '3', name: 'C', files: [{ url: 'https://m/c.pdf', filename: 'c.pdf' }] },
+      { userid: '4', name: 'D', files: [{ url: 'https://m/d.pdf', filename: 'd.pdf' }] },
+    ]
+    expect(aheadPrefetchFiles(students, '1', 2).map((f) => f.filename)).toEqual([
+      'b.pdf',
+      'c.pdf',
+    ])
+    expect(aheadPrefetchFiles(students, '3', 5).map((f) => f.filename)).toEqual(['d.pdf'])
+    expect(aheadPrefetchFiles(students, '4', 3)).toEqual([])
+  })
+})
+
+describe('saveQuickGradesBulk', () => {
+  beforeEach(() => {
+    mountGradingTable(`
+      <form id="quickgradingform">
+        <table class="gradingtable"><tbody>
+          <tr>
+            <td><input type="text" class="quickgrade" name="quickgrade_7" value="5" /></td>
+            <td><textarea class="quickgrade" name="quickgrade_comments_7">old7</textarea></td>
+          </tr>
+          <tr>
+            <td><input type="text" class="quickgrade" name="quickgrade_8" value="6" /></td>
+            <td><textarea class="quickgrade" name="quickgrade_comments_8">old8</textarea></td>
+          </tr>
+        </tbody></table>
+        <input type="submit" name="savequickgrades" value="Save" />
+      </form>
+    `)
+  })
+
+  it('applies all grades/comments then clicks Save once', () => {
+    const save = findQuickGradeSaveControl(document)!
+    let clicks = 0
+    save.addEventListener('click', (event) => {
+      event.preventDefault()
+      clicks += 1
+    })
+    expect(
+      saveQuickGradesBulk(document, [
+        { userid: '7', grade: '9', comment: 'A' },
+        { userid: '8', grade: '8', comment: 'B' },
+      ]),
+    ).toEqual({ ok: true })
+    expect(clicks).toBe(1)
+    expect((document.querySelector('input[name="quickgrade_7"]') as HTMLInputElement).value).toBe(
+      '9',
+    )
+    expect((document.querySelector('input[name="quickgrade_8"]') as HTMLInputElement).value).toBe(
+      '8',
+    )
+    expect(
+      (document.querySelector('textarea[name="quickgrade_comments_7"]') as HTMLTextAreaElement)
+        .value,
+    ).toBe('A')
+    expect(
+      (document.querySelector('textarea[name="quickgrade_comments_8"]') as HTMLTextAreaElement)
+        .value,
+    ).toBe('B')
+  })
+
+  it('fails closed without mutating when any item is invalid', () => {
+    const g7 = document.querySelector('input[name="quickgrade_7"]') as HTMLInputElement
+    const g8 = document.querySelector('input[name="quickgrade_8"]') as HTMLInputElement
+    g7.value = '5'
+    g8.value = '6'
+    const save = findQuickGradeSaveControl(document)!
+    let clicked = false
+    save.addEventListener('click', (event) => {
+      event.preventDefault()
+      clicked = true
+    })
+    const result = saveQuickGradesBulk(document, [
+      { userid: '7', grade: '9' },
+      { userid: '999', grade: '1' },
+    ])
+    expect(result).toMatchObject({ ok: false })
+    expect(clicked).toBe(false)
+    expect(g7.value).toBe('5')
+    expect(g8.value).toBe('6')
+  })
+
+  it('fails closed without mutating when a grade field is disabled', () => {
+    const g7 = document.querySelector('input[name="quickgrade_7"]') as HTMLInputElement
+    const g8 = document.querySelector('input[name="quickgrade_8"]') as HTMLInputElement
+    g7.value = '5'
+    g8.value = '6'
+    g8.disabled = true
+    const save = findQuickGradeSaveControl(document)!
+    let clicked = false
+    save.addEventListener('click', (event) => {
+      event.preventDefault()
+      clicked = true
+    })
+    const result = saveQuickGradesBulk(document, [
+      { userid: '7', grade: '9' },
+      { userid: '8', grade: '8' },
+    ])
+    expect(result).toMatchObject({ ok: false })
+    expect(clicked).toBe(false)
+    expect(g7.value).toBe('5')
+    expect(g8.value).toBe('6')
   })
 })

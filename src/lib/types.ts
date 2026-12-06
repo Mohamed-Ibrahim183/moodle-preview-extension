@@ -38,14 +38,28 @@ export interface AssignmentPref {
   skipText?: boolean
 }
 
+export type GradingMode = 'oneByOne' | 'bulkLocal'
+
+/** Locally staged grade awaiting a bulk Moodle Send. */
+export interface PendingGrade {
+  grade: string
+  comment: string
+  updatedAt: number
+}
+
 export interface UserSettings {
   autoPreview: boolean
   theme: ThemePreference
   prefetch: boolean
+  /** How many students ahead to prefetch primary files (1–20). */
+  prefetchWindow: number
   pdfMaxPages: number
   dualPane: boolean
   assignmentPrefs: Record<string, AssignmentPref>
 }
+
+export const DEFAULT_PREFETCH_WINDOW = 5
+export const MAX_PREFETCH_WINDOW = 20
 
 export interface PendingPreview {
   file: SubmissionFile
@@ -124,6 +138,10 @@ export const STORAGE_KEYS = {
   viewMemory: 'viewMemory',
   scratchNotes: 'scratchNotes',
   reviewedFiles: 'reviewedFiles',
+  /** origin::cmid::userid → PendingGrade */
+  pendingGrades: 'pendingGrades',
+  /** cmid → GradingMode */
+  gradingModeByCmid: 'gradingModeByCmid',
 } as const
 
 export interface ResumeRosterState {
@@ -171,7 +189,20 @@ export type ExtensionMessage =
       selectedUserid?: string
     }
   | { type: 'SELECT_ROSTER_STUDENT'; userid: string }
-  | { type: 'SAVE_QUICK_GRADE'; userid: string; grade: string; comment?: string }
+  | {
+      type: 'SAVE_QUICK_GRADE'
+      userid: string
+      grade: string
+      comment?: string
+      /** After Moodle Continue, restore this student (defaults to userid). */
+      resumeUserid?: string
+    }
+  | {
+      type: 'SAVE_QUICK_GRADES_BULK'
+      items: Array<{ userid: string; grade: string; comment?: string }>
+      /** Student to restore after Continue (usually current selection). */
+      resumeUserid?: string
+    }
 
 export type ExtensionResponse =
   | {

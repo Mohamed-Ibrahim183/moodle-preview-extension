@@ -1,4 +1,5 @@
 import '@meshesha/pptxjs/style.css'
+import { isValidQuickGradeValue } from '../content/gradingTable'
 import {
   fetchSubmissionFile,
   memoryToFetched,
@@ -9,11 +10,21 @@ import { getHostConfig } from '../lib/host'
 import { detectPreviewKind, extensionOf } from '../lib/mime'
 import { loadScratchNote, noteStorageKey, saveScratchNote } from '../lib/notes'
 import {
+  getGradingModeForCmid,
+  loadPendingGradesMap,
+  pendingForAssignment,
+  pendingGradeKey,
+  removePendingGrades,
+  setGradingModeForCmid,
+  setPendingGrade,
+} from '../lib/pendingGrades'
+import {
   claimableToMemory,
   makeCacheKey,
   pendingDedupeKey,
   resolvePendingCacheKey,
 } from '../lib/previewCache'
+import { shouldApplyForSelectedStudent } from '../lib/previewStudentGuard'
 import {
   loadReviewedUrls,
   reviewedStorageKey,
@@ -24,7 +35,9 @@ import {
   STORAGE_KEYS,
   type ExtensionMessage,
   type ExtensionResponse,
+  type GradingMode,
   type GradingRosterState,
+  type PendingGrade,
   type PendingPreview,
   type PreviewKind,
   type RosterStudent,
@@ -46,6 +59,12 @@ const gradePanel = document.getElementById('gradePanel') as HTMLElement
 const gradeInput = document.getElementById('gradeInput') as HTMLInputElement
 const gradeMaxLabel = document.getElementById('gradeMaxLabel') as HTMLElement
 const saveGradeBtn = document.getElementById('saveGradeBtn') as HTMLButtonElement
+const fullMarkNextBtn = document.getElementById('fullMarkNextBtn') as HTMLButtonElement
+const sendBulkBtn = document.getElementById('sendBulkBtn') as HTMLButtonElement
+const gradeHint = document.getElementById('gradeHint') as HTMLParagraphElement
+const notesHint = document.getElementById('notesHint') as HTMLElement
+const modeOneByOneBtn = document.getElementById('modeOneByOne') as HTMLButtonElement
+const modeBulkLocalBtn = document.getElementById('modeBulkLocal') as HTMLButtonElement
 const meta = document.getElementById('meta') as HTMLElement
 const fileNameEl = document.getElementById('fileName') as HTMLElement
 const fileKindEl = document.getElementById('fileKind') as HTMLElement
@@ -92,6 +111,12 @@ let reviewedStorageKeyCurrent = ''
 let rosterStudents: RosterStudent[] = []
 let rosterSelectedUserid: string | undefined
 let savingGrade = false
+let sendingBulk = false
+let gradingMode: GradingMode = 'oneByOne'
+/** Pending grades for the current origin+cmid, keyed by userid. */
+let pendingByUserid = new Map<string, PendingGrade>()
+/** Bumps on every roster select so stale async SELECT completions cannot paint/clear the wrong student. */
+let rosterSelectGeneration = 0
 
 interface LoadingUi {
   root: HTMLElement
@@ -150,6 +175,18 @@ async function boot(): Promise<void> {
   saveGradeBtn.addEventListener('click', () => {
     void saveQuickGradeFromPanel()
   })
+  fullMarkNextBtn.addEventListener('click', () => {
+    void fullMarkAndNext()
+  })
+  sendBulkBtn.addEventListener('click', () => {
+    void sendPendingGradesToMoodle()
+  })
+  modeOneByOneBtn.addEventListener('click', () => {
+    void setGradingMode('oneByOne')
+  })
+  modeBulkLocalBtn.addEventListener('click', () => {
+    void setGradingMode('bulkLocal')
+  })
   gradeInput.addEventListener('keydown', (event) => {
     if (event.key === 'Enter') {
       event.preventDefault()
@@ -195,6 +232,8 @@ async function boot(): Promise<void> {
   await loadGradingRoster()
   await loadSubmissionList()
   await loadPendingPreview()
+  await refreshPendingGrades()
+  updateGradingModeUi()
 
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area === 'session' && changes[STORAGE_KEYS.pendingPreview]) {
@@ -205,6 +244,9 @@ async function boot(): Promise<void> {
     }
     if (area === 'session' && changes[STORAGE_KEYS.gradingRoster]) {
       void loadGradingRoster()
+    }
+    if (area === 'local' && changes[STORAGE_KEYS.pendingGrades]) {
+      void refreshPendingGrades()
     }
     if (area === 'sync' && changes[STORAGE_KEYS.hostConfig]) {
       void refreshSetupState()
@@ -317,6 +359,34 @@ async function loadSubmissionList(): Promise<void> {
   const result = await chrome.storage.session.get(STORAGE_KEYS.submissionList)
   const list = result[STORAGE_KEYS.submissionList] as SubmissionListState | undefined
   if (!list?.files) return
+
+  // Ignore stale publishes for a different student (common race while switching).
+  const listForCurrentStudent = shouldApplyForSelectedStudent(
+    { studentKey: currentStudentKey, userid: currentUserid },
+    { studentKey: list.studentKey, userid: list.userid },
+  )
+  if (!listForCurrentStudent) return
+
+  if (list.files.length === 0) {
+    if (currentUrl) return
+    const rosterFiles = selectedRosterStudent()?.files ?? []
+    if (rosterFiles.length > 0) {
+      // Prefer files already scraped into the roster over a transient empty publish.
+      submissionFiles = rosterFiles
+      const primary = rosterFiles[0]!
+      renderFileStrip(primary.url)
+      await renderFile(primary.url, primary.filename, makeCacheKey(primary.url))
+      await refreshNotesPanel()
+      return
+    }
+    clearPreviewForStudentSwitch('No submission files for this student.')
+    statusLine.textContent = 'No submission files for this student'
+    submissionFiles = []
+    renderFileStrip('')
+    await refreshNotesPanel()
+    return
+  }
+
   const previousStudentKey = currentStudentKey
   submissionFiles = list.files
   if (list.studentKey) currentStudentKey = list.studentKey
@@ -329,11 +399,21 @@ async function loadSubmissionList(): Promise<void> {
   }
   renderStudentLine()
   await refreshReviewed(previousStudentKey !== currentStudentKey)
-  renderFileStrip(list.activeUrl ?? currentUrl)
-  if (list.files.length === 0) {
-    clearPreviewForStudentSwitch('No submission files for this student.')
-    statusLine.textContent = 'No submission files for this student'
+  const activeUrl = list.activeUrl ?? currentUrl ?? list.files[0]?.url ?? ''
+  renderFileStrip(activeUrl)
+
+  // If a raced empty-list clear aborted preview, or storage events were missed,
+  // restart from pendingPreview / active file so Next student does not stick on Loading.
+  if (!currentUrl || currentUrl !== activeUrl) {
+    await loadPendingPreview()
+    if (!currentUrl && activeUrl) {
+      const active = list.files.find((f) => f.url === activeUrl) ?? list.files[0]
+      if (active) {
+        await renderFile(active.url, active.filename, makeCacheKey(active.url))
+      }
+    }
   }
+
   await refreshNotesPanel()
 }
 
@@ -428,6 +508,16 @@ async function loadPendingPreview(): Promise<void> {
   const pending = result[STORAGE_KEYS.pendingPreview] as PendingPreview | undefined
   if (!pending?.file?.url) return
 
+  // Never paint the previous student's file after a roster switch.
+  if (
+    !shouldApplyForSelectedStudent(
+      { studentKey: currentStudentKey, userid: currentUserid },
+      { studentKey: pending.studentKey, userid: pending.userid },
+    )
+  ) {
+    return
+  }
+
   const previousStudentKey = currentStudentKey
   if (pending.studentKey) currentStudentKey = pending.studentKey
   if (pending.cmid) currentCmid = pending.cmid
@@ -445,7 +535,11 @@ async function loadPendingPreview(): Promise<void> {
   // cacheKey must match makeCacheKey(url); keep updatedAt only for storage-event dedupe.
   const cacheKey = resolvePendingCacheKey(pending.cacheKey, pending.file.url)
   const key = pendingDedupeKey(cacheKey, pending.updatedAt)
-  if (key === lastPreviewKey) return
+  // Allow retry when a raced clear aborted the preview (same pending key, no painted URL).
+  if (key === lastPreviewKey && currentUrl) return
+  if (key === lastPreviewKey && !currentUrl) {
+    lastPreviewKey = ''
+  }
 
   const studentChanged =
     Boolean(pending.studentKey) &&
@@ -894,6 +988,78 @@ function renderStudentLine(): void {
   renderGradePanel(rosterStudent)
 }
 
+function pendingOnCurrentRosterPage(): number {
+  let count = 0
+  for (const student of rosterStudents) {
+    if (pendingByUserid.has(student.userid)) count += 1
+  }
+  return count
+}
+
+async function refreshPendingGrades(): Promise<void> {
+  const map = await loadPendingGradesMap()
+  pendingByUserid = pendingForAssignment(map, currentOrigin, currentCmid ?? '')
+  renderRosterList()
+  updateGradingModeUi()
+}
+
+function updateGradingModeUi(): void {
+  const bulk = gradingMode === 'bulkLocal'
+  modeOneByOneBtn.classList.toggle('is-active', !bulk)
+  modeBulkLocalBtn.classList.toggle('is-active', bulk)
+  modeOneByOneBtn.setAttribute('aria-pressed', bulk ? 'false' : 'true')
+  modeBulkLocalBtn.setAttribute('aria-pressed', bulk ? 'true' : 'false')
+
+  saveGradeBtn.textContent = bulk ? 'Save locally' : 'Save to Moodle'
+  saveGradeBtn.disabled = savingGrade || sendingBulk
+  updateFullMarkNextButton()
+
+  const onPage = pendingOnCurrentRosterPage()
+  sendBulkBtn.hidden = !bulk
+  sendBulkBtn.textContent = `Send ${onPage} to Moodle`
+  sendBulkBtn.disabled = savingGrade || sendingBulk || onPage === 0
+
+  if (bulk) {
+    gradeHint.textContent =
+      'Saves grade and feedback locally. Use Send to Moodle to write them all via quick grading.'
+    notesHint.textContent = 'Saved locally until you Send to Moodle'
+  } else {
+    gradeHint.textContent =
+      'Writes grade and feedback comment to Moodle quick grading, then clicks Save.'
+    notesHint.textContent = 'Saved to Moodle on Save'
+  }
+}
+
+async function setGradingMode(mode: GradingMode): Promise<void> {
+  if (mode === gradingMode) return
+  if (gradingMode === 'bulkLocal' && mode === 'oneByOne' && pendingByUserid.size > 0) {
+    const confirmed = window.confirm(
+      `You have ${pendingByUserid.size} locally saved grades not sent to Moodle. Switch anyway?`,
+    )
+    if (!confirmed) return
+  }
+  gradingMode = mode
+  await setGradingModeForCmid(currentCmid, mode)
+  updateGradingModeUi()
+  hydrateSelectedFromPending()
+  renderGradePanel(selectedRosterStudent())
+}
+
+function hydrateSelectedFromPending(): void {
+  if (gradingMode !== 'bulkLocal') return
+  const userid = rosterSelectedUserid ?? currentUserid
+  if (!userid) return
+  const pending = pendingByUserid.get(userid)
+  if (!pending) return
+  if (document.activeElement !== gradeInput) {
+    gradeInput.value = pending.grade
+  }
+  if (document.activeElement !== scratchNotes) {
+    scratchNotes.value = pending.comment
+    lastLoadedMoodleComment = pending.comment
+  }
+}
+
 function renderGradePanel(student: RosterStudent | undefined): void {
   if (!student || rosterStudents.length === 0) {
     gradePanel.hidden = true
@@ -901,10 +1067,39 @@ function renderGradePanel(student: RosterStudent | undefined): void {
   }
   gradePanel.hidden = false
   if (document.activeElement !== gradeInput) {
-    gradeInput.value = student.grade ?? ''
+    const pending =
+      gradingMode === 'bulkLocal' ? pendingByUserid.get(student.userid) : undefined
+    gradeInput.value = pending?.grade ?? student.grade ?? ''
   }
   gradeMaxLabel.textContent = student.gradeMax ? `/ ${student.gradeMax}` : ''
-  saveGradeBtn.disabled = savingGrade
+  saveGradeBtn.disabled = savingGrade || sendingBulk
+  updateFullMarkNextButton(student)
+  const bulk = gradingMode === 'bulkLocal'
+  const onPage = pendingOnCurrentRosterPage()
+  sendBulkBtn.hidden = !bulk
+  sendBulkBtn.disabled = savingGrade || sendingBulk || onPage === 0
+}
+
+function normalizeFullMark(gradeMax: string | undefined): string | undefined {
+  if (!gradeMax) return undefined
+  const trimmed = gradeMax.trim().replace(',', '.')
+  if (!isValidQuickGradeValue(trimmed)) return undefined
+  return trimmed
+}
+
+function nextRosterUserid(fromUserid: string): string | undefined {
+  const index = rosterStudents.findIndex((s) => s.userid === fromUserid)
+  if (index < 0) return undefined
+  return rosterStudents[index + 1]?.userid
+}
+
+function updateFullMarkNextButton(student?: RosterStudent): void {
+  const current = student ?? selectedRosterStudent()
+  const full = normalizeFullMark(current?.gradeMax)
+  fullMarkNextBtn.disabled = savingGrade || sendingBulk || !full
+  fullMarkNextBtn.title = full
+    ? `Set grade to ${full}, save, and go to the next student`
+    : 'Full mark unavailable (no max grade on this row)'
 }
 
 async function loadGradingRoster(): Promise<void> {
@@ -917,15 +1112,20 @@ async function loadGradingRoster(): Promise<void> {
     gradePanel.hidden = true
     rosterList.replaceChildren()
     renderStudentLine()
+    updateGradingModeUi()
     return
   }
 
   rosterStudents = roster.students
   rosterSelectedUserid = roster.selectedUserid
   if (roster.cmid) currentCmid = roster.cmid
+  gradingMode = await getGradingModeForCmid(roster.cmid)
+
+  await refreshPendingGrades()
   renderRosterList()
   renderStudentLine()
   await refreshNotesPanel()
+  hydrateSelectedFromPending()
 }
 
 function renderRosterList(): void {
@@ -946,6 +1146,8 @@ function renderRosterList(): void {
     const isActive = student.userid === activeId
     row.classList.toggle('is-active', isActive)
     row.setAttribute('aria-selected', isActive ? 'true' : 'false')
+    const pending = pendingByUserid.get(student.userid)
+    if (pending) row.classList.add('has-pending')
 
     if (student.profileImageUrl) {
       const img = document.createElement('img')
@@ -989,6 +1191,12 @@ function renderRosterList(): void {
           : `${student.files.length} files`
 
     row.append(main, files)
+    if (pending) {
+      const badge = document.createElement('div')
+      badge.className = 'msp-roster-row-pending'
+      badge.textContent = `Pending ${pending.grade}`
+      row.appendChild(badge)
+    }
     row.addEventListener('click', () => {
       void selectRosterStudent(student.userid)
     })
@@ -1037,6 +1245,7 @@ function clearPreviewForStudentSwitch(
 }
 
 async function selectRosterStudent(userid: string): Promise<void> {
+  const selectGen = ++rosterSelectGeneration
   const previousUserid = rosterSelectedUserid ?? currentUserid
   rosterSelectedUserid = userid
   currentUserid = userid
@@ -1053,40 +1262,141 @@ async function selectRosterStudent(userid: string): Promise<void> {
   renderRosterList()
   renderStudentLine()
   await refreshNotesPanel()
+  if (selectGen !== rosterSelectGeneration) return
+  hydrateSelectedFromPending()
   statusLine.textContent = 'Loading student…'
   const message: ExtensionMessage = { type: 'SELECT_ROSTER_STUDENT', userid }
   try {
     const response = (await chrome.runtime.sendMessage(message)) as ExtensionResponse | undefined
+    if (selectGen !== rosterSelectGeneration) return
     if (!response?.ok) {
       statusLine.textContent =
         response && 'error' in response && response.error
           ? response.error
           : 'Could not select student'
+      // Always leave the Loading placeholder — fall back to roster scrape.
+      await ensurePreviewFromRoster(student, selectGen)
       return
     }
-    statusLine.textContent = 'Student selected'
+    // Re-read session state after SELECT. Publish may still be in flight
+    // (content returns before PREVIEW_FILE finishes); roster fallback covers that.
+    await loadSubmissionList()
+    if (selectGen !== rosterSelectGeneration) return
+    await loadPendingPreview()
+    if (selectGen !== rosterSelectGeneration) return
+    if (!currentUrl) {
+      await ensurePreviewFromRoster(student, selectGen)
+    }
+    if (selectGen !== rosterSelectGeneration) return
+    statusLine.textContent = currentUrl
+      ? 'Student selected'
+      : student?.files?.length
+        ? 'Student selected · opening submission…'
+        : 'No submission files for this student'
   } catch (error) {
+    if (selectGen !== rosterSelectGeneration) return
     statusLine.textContent =
       error instanceof Error ? error.message : 'Could not select student'
+    await ensurePreviewFromRoster(student, selectGen)
   }
 }
 
-async function saveQuickGradeFromPanel(): Promise<void> {
+/** Last-resort preview from roster scrape when content publish/preview was raced away. */
+async function ensurePreviewFromRoster(
+  student: RosterStudent | undefined,
+  selectGen?: number,
+): Promise<void> {
+  if (selectGen != null && selectGen !== rosterSelectGeneration) return
+  if (student && (rosterSelectedUserid ?? currentUserid) !== student.userid) return
+  const files = student?.files ?? []
+  if (files.length === 0) {
+    clearPreviewForStudentSwitch('No submission files for this student.')
+    return
+  }
+  if (currentUrl && files.some((f) => f.url === currentUrl)) return
+  submissionFiles = files.slice()
+  const primary = files[0]!
+  renderFileStrip(primary.url)
+  await renderFile(primary.url, primary.filename, makeCacheKey(primary.url))
+}
+
+async function saveQuickGradeFromPanel(options?: {
+  grade?: string
+  resumeUserid?: string
+}): Promise<boolean> {
   const student = selectedRosterStudent()
   if (!student) {
     statusLine.textContent = 'Select a student first'
-    return
+    return false
   }
-  const grade = gradeInput.value.trim()
+  // Capture identity for this save; the user may switch roster students while Moodle responds.
+  const savedUserid = student.userid
+  const savedName = student.name
+  const grade = (options?.grade ?? gradeInput.value).trim()
+  const comment = scratchNotes.value
+
+  if (gradingMode === 'bulkLocal') {
+    if (!isValidQuickGradeValue(grade)) {
+      statusLine.textContent = 'Enter a numeric grade before saving.'
+      return false
+    }
+    savingGrade = true
+    saveGradeBtn.disabled = true
+    updateFullMarkNextButton(student)
+    try {
+      gradeInput.value = grade
+      const key = pendingGradeKey(currentOrigin, currentCmid ?? '', savedUserid)
+      const entry = await setPendingGrade(key, grade, comment)
+      pendingByUserid.set(savedUserid, entry)
+      const idx = rosterStudents.findIndex((s) => s.userid === savedUserid)
+      if (idx >= 0) {
+        rosterStudents[idx] = {
+          ...rosterStudents[idx]!,
+          grade,
+          feedbackComment: comment,
+        }
+      }
+      void persistNotes()
+      renderRosterList()
+      updateGradingModeUi()
+      statusLine.textContent = 'Saved locally (pending Moodle sync)'
+      renderStudentLine()
+      const nextUserid = nextRosterUserid(savedUserid)
+      savingGrade = false
+      renderGradePanel(selectedRosterStudent())
+      if (nextUserid) {
+        // Advance after local save so bulk grading stays continuous.
+        await selectRosterStudent(nextUserid)
+      } else {
+        statusLine.textContent = 'Saved locally · last student on this page'
+      }
+      return true
+    } catch (error) {
+      statusLine.textContent =
+        error instanceof Error ? error.message : 'Could not save grade locally'
+      return false
+    } finally {
+      savingGrade = false
+      renderGradePanel(selectedRosterStudent())
+    }
+  }
+
+  if (!isValidQuickGradeValue(grade)) {
+    statusLine.textContent = 'Enter a numeric grade before saving.'
+    return false
+  }
+
   savingGrade = true
   saveGradeBtn.disabled = true
+  updateFullMarkNextButton(student)
   statusLine.textContent = 'Saving grade to Moodle…'
-  const comment = scratchNotes.value
+  gradeInput.value = grade
   const message: ExtensionMessage = {
     type: 'SAVE_QUICK_GRADE',
-    userid: student.userid,
+    userid: savedUserid,
     grade,
     comment,
+    resumeUserid: options?.resumeUserid,
   }
   try {
     const response = (await chrome.runtime.sendMessage(message)) as ExtensionResponse | undefined
@@ -1095,21 +1405,126 @@ async function saveQuickGradeFromPanel(): Promise<void> {
         response && 'error' in response && response.error
           ? response.error
           : 'Could not save grade'
-      return
+      return false
     }
-    statusLine.textContent = 'Grade saved — returning to the grading table…'
-    const idx = rosterStudents.findIndex((s) => s.userid === student.userid)
+    const idx = rosterStudents.findIndex((s) => s.userid === savedUserid)
     if (idx >= 0) {
       rosterStudents[idx] = { ...rosterStudents[idx]!, grade, feedbackComment: comment }
       renderRosterList()
     }
-    void persistNotes()
+
+    const displayedUserid = rosterSelectedUserid ?? currentUserid
+    if (displayedUserid === savedUserid) {
+      statusLine.textContent = options?.resumeUserid
+        ? 'Full mark saved — opening next student…'
+        : 'Grade saved — returning to the grading table…'
+      void persistNotes()
+      renderStudentLine()
+    } else {
+      // Still record the save on the original student in the roster above; do not
+      // treat the currently displayed student as the one that was just graded.
+      statusLine.textContent = `Grade saved for ${savedName}`
+    }
+    return true
   } catch (error) {
     statusLine.textContent =
       error instanceof Error ? error.message : 'Could not save grade'
+    return false
   } finally {
     savingGrade = false
-    saveGradeBtn.disabled = false
+    renderGradePanel(selectedRosterStudent())
+  }
+}
+
+async function fullMarkAndNext(): Promise<void> {
+  const student = selectedRosterStudent()
+  if (!student) {
+    statusLine.textContent = 'Select a student first'
+    return
+  }
+  const full = normalizeFullMark(student.gradeMax)
+  if (!full) {
+    statusLine.textContent = 'No max grade found for this student.'
+    return
+  }
+  if (savingGrade || sendingBulk) return
+
+  const nextUserid = nextRosterUserid(student.userid)
+  const saved = await saveQuickGradeFromPanel({
+    grade: full,
+    resumeUserid: gradingMode === 'oneByOne' ? nextUserid ?? student.userid : undefined,
+  })
+  if (!saved) return
+
+  // Bulk mode: Save locally already advances to the next student.
+  if (gradingMode === 'oneByOne' && !nextUserid) {
+    statusLine.textContent = 'Full mark saved · last student on this page'
+  }
+}
+
+async function sendPendingGradesToMoodle(): Promise<void> {
+  if (sendingBulk || savingGrade) return
+  const rosterIds = new Set(rosterStudents.map((s) => s.userid))
+  const items: Array<{ userid: string; grade: string; comment?: string }> = []
+  let orphanCount = 0
+  for (const [userid, pending] of pendingByUserid) {
+    if (rosterIds.has(userid)) {
+      items.push({
+        userid,
+        grade: pending.grade,
+        comment: pending.comment,
+      })
+    } else {
+      orphanCount += 1
+    }
+  }
+
+  if (items.length === 0) {
+    statusLine.textContent =
+      orphanCount > 0
+        ? `No pending grades on this page (${orphanCount} saved for other pages).`
+        : 'No locally saved grades to send.'
+    return
+  }
+
+  sendingBulk = true
+  updateGradingModeUi()
+  renderGradePanel(selectedRosterStudent())
+  const resumeUserid = rosterSelectedUserid ?? currentUserid
+  const message: ExtensionMessage = {
+    type: 'SAVE_QUICK_GRADES_BULK',
+    items,
+    resumeUserid,
+  }
+  try {
+    const response = (await chrome.runtime.sendMessage(message)) as ExtensionResponse | undefined
+    if (!response?.ok) {
+      statusLine.textContent =
+        response && 'error' in response && response.error
+          ? response.error
+          : 'Could not send grades to Moodle'
+      return
+    }
+    // Clear sent pending immediately so a re-save before roster return is not wiped later.
+    const keys = items.map((item) =>
+      pendingGradeKey(currentOrigin, currentCmid ?? '', item.userid),
+    )
+    await removePendingGrades(keys)
+    for (const item of items) pendingByUserid.delete(item.userid)
+    renderRosterList()
+    updateGradingModeUi()
+    const orphanNote =
+      orphanCount > 0
+        ? ` (${orphanCount} pending grade${orphanCount === 1 ? '' : 's'} not on this page left local)`
+        : ''
+    statusLine.textContent = `Sending ${items.length} grades to Moodle…${orphanNote}`
+  } catch (error) {
+    statusLine.textContent =
+      error instanceof Error ? error.message : 'Could not send grades to Moodle'
+  } finally {
+    sendingBulk = false
+    updateGradingModeUi()
+    renderGradePanel(selectedRosterStudent())
   }
 }
 

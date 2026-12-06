@@ -54,6 +54,26 @@
         <button type="button" class="msp-icon-btn" id="splitToggle" title="Split pane for a second file" aria-pressed="false">
           Split
         </button>
+        <div class="msp-mode-toggle" role="group" aria-label="Grading mode">
+          <button
+            type="button"
+            class="msp-icon-btn is-active"
+            id="modeOneByOne"
+            title="Save each grade to Moodle immediately"
+            aria-pressed="true"
+          >
+            One by one
+          </button>
+          <button
+            type="button"
+            class="msp-icon-btn"
+            id="modeBulkLocal"
+            title="Save grades locally, then send many to Moodle at once"
+            aria-pressed="false"
+          >
+            Bulk local
+          </button>
+        </div>
         <button type="button" class="msp-link-button" id="openOptionsHeader">Options</button>
       </div>
     </header>
@@ -83,9 +103,20 @@
           aria-describedby="gradeMaxLabel"
         />
         <span class="msp-grade-max" id="gradeMaxLabel"></span>
+        <button
+          type="button"
+          class="msp-button msp-button-secondary"
+          id="fullMarkNextBtn"
+          title="Set full mark, save, and go to the next student"
+        >
+          Full + Next
+        </button>
         <button type="button" class="msp-button" id="saveGradeBtn">Save to Moodle</button>
+        <button type="button" class="msp-button msp-button-secondary" id="sendBulkBtn" hidden>
+          Send 0 to Moodle
+        </button>
       </div>
-      <p class="msp-muted msp-grade-hint">
+      <p class="msp-muted msp-grade-hint" id="gradeHint">
         Writes grade and feedback comment to Moodle quick grading, then clicks Save.
       </p>
     </section>
@@ -127,7 +158,7 @@
     <section id="notesPanel" class="msp-notes-panel" hidden>
       <div class="msp-notes-header">
         <strong>Feedback comment</strong>
-        <span class="msp-muted">Saved to Moodle on Save</span>
+        <span class="msp-muted" id="notesHint">Saved to Moodle on Save</span>
       </div>
       <textarea
         id="scratchNotes"

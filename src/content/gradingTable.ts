@@ -456,6 +456,85 @@ export function saveQuickGrade(
   return { ok: true }
 }
 
+export interface BulkQuickGradeItem {
+  userid: string
+  grade: string
+  comment?: string
+}
+
+/**
+ * Validate all items, then apply every grade/comment, then click Save once.
+ * Fail closed: if any item is invalid, do not mutate the DOM or click Save.
+ */
+export function saveQuickGradesBulk(
+  doc: Document,
+  items: BulkQuickGradeItem[],
+): ExtensionResponse {
+  if (items.length === 0) {
+    return { ok: false, error: 'No pending grades to send.' }
+  }
+
+  const errors: string[] = []
+  for (const item of items) {
+    if (!isMoodleUserId(item.userid)) {
+      errors.push(`Invalid userid ${item.userid}.`)
+      continue
+    }
+    if (!isValidQuickGradeValue(item.grade)) {
+      errors.push(`User ${item.userid}: enter a numeric grade.`)
+      continue
+    }
+    const gradeInput = findQuickGradeInput(doc, item.userid)
+    if (!gradeInput) {
+      errors.push(
+        `User ${item.userid}: quick grade field not found on this page.`,
+      )
+      continue
+    }
+    if (gradeInput.disabled) {
+      errors.push(`User ${item.userid}: grade field is disabled.`)
+      continue
+    }
+    if (item.comment !== undefined && item.comment.trim() !== '') {
+      if (!findQuickGradeCommentInput(doc, item.userid)) {
+        errors.push(
+          `User ${item.userid}: Feedback comments column not available.`,
+        )
+      }
+    }
+  }
+
+  if (errors.length > 0) {
+    const shown = errors.slice(0, 5).join(' ')
+    const more = errors.length > 5 ? ` (+${errors.length - 5} more)` : ''
+    return { ok: false, error: `${shown}${more}` }
+  }
+
+  const save = findQuickGradeSaveControl(doc)
+  if (!save) {
+    return {
+      ok: false,
+      error: 'Moodle Save button not found on the grading table.',
+    }
+  }
+
+  for (const item of items) {
+    const applied = applyQuickGradeValue(doc, item.userid, item.grade)
+    if (!applied.ok) return applied
+
+    if (item.comment !== undefined) {
+      const commentInput = findQuickGradeCommentInput(doc, item.userid)
+      if (commentInput) {
+        const commented = applyQuickGradeComment(doc, item.userid, item.comment)
+        if (!commented.ok) return commented
+      }
+    }
+  }
+
+  save.click()
+  return { ok: true }
+}
+
 export function findStudentRow(doc: Document, userid: string): Element | null {
   for (const row of findGradingTableRows(doc)) {
     if (detectRowUserId(row) === userid) return row
@@ -483,6 +562,28 @@ export function neighborPrefetchFiles(
   const seen = new Set<string>()
   for (let i = index - radius; i <= index + radius; i++) {
     if (i < 0 || i >= students.length || i === index) continue
+    const student = students[i]
+    if (!student) continue
+    const primary = student.files[0]
+    if (!primary || seen.has(primary.url)) continue
+    seen.add(primary.url)
+    out.push(primary)
+  }
+  return out
+}
+
+/** Next N students ahead on the current roster (primary file each). */
+export function aheadPrefetchFiles(
+  students: RosterStudent[],
+  selectedUserid: string,
+  count: number,
+): SubmissionFile[] {
+  const index = students.findIndex((s) => s.userid === selectedUserid)
+  if (index < 0 || count <= 0) return []
+  const out: SubmissionFile[] = []
+  const seen = new Set<string>()
+  const limit = Math.min(students.length, index + 1 + Math.floor(count))
+  for (let i = index + 1; i < limit; i++) {
     const student = students[i]
     if (!student) continue
     const primary = student.files[0]

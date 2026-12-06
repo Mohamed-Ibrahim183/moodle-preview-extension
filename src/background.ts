@@ -90,7 +90,8 @@ async function handleMessage(
     }
     case 'NAVIGATE_STUDENT':
     case 'SELECT_ROSTER_STUDENT':
-    case 'SAVE_QUICK_GRADE': {
+    case 'SAVE_QUICK_GRADE':
+    case 'SAVE_QUICK_GRADES_BULK': {
       if (typeof lastGradingTabId !== 'number') {
         return { ok: false, error: 'No grading tab' }
       }
@@ -125,8 +126,9 @@ async function handleMessage(
     }
     case 'SUBMISSION_LIST': {
       rememberGradingTab(sender)
+      const files = sanitizeFiles(message.files)
       await storeSubmissionList({
-        files: sanitizeFiles(message.files),
+        files,
         activeUrl: message.activeUrl,
         studentKey: message.studentKey,
         studentLabel: message.studentLabel,
@@ -134,6 +136,11 @@ async function handleMessage(
         cmid: message.cmid,
         updatedAt: Date.now(),
       })
+      // Empty list for this student: clear matching pendingPreview only (do not
+      // wipe another student's in-flight pending on a raced foreign empty publish).
+      if (files.length === 0) {
+        await clearPendingPreviewForStudent(message.studentKey, message.userid)
+      }
       return { ok: true }
     }
     case 'PREFETCH_FILES': {
@@ -426,6 +433,27 @@ async function storeGradingRoster(state: GradingRosterState): Promise<void> {
 
 async function storeSubmissionList(state: SubmissionListState): Promise<void> {
   await chrome.storage.session.set({ [STORAGE_KEYS.submissionList]: state })
+}
+
+async function clearPendingPreviewForStudent(
+  studentKey?: string,
+  userid?: string,
+): Promise<void> {
+  if (!studentKey && !userid) {
+    await chrome.storage.session.remove(STORAGE_KEYS.pendingPreview)
+    return
+  }
+  const result = await chrome.storage.session.get(STORAGE_KEYS.pendingPreview)
+  const pending = result[STORAGE_KEYS.pendingPreview] as
+    | { studentKey?: string; userid?: string }
+    | undefined
+  if (!pending) return
+  const sameKey = Boolean(studentKey && pending.studentKey && pending.studentKey === studentKey)
+  const sameUser = Boolean(userid && pending.userid && pending.userid === userid)
+  const pendingAnonymous = !pending.studentKey && !pending.userid
+  if (sameKey || sameUser || pendingAnonymous) {
+    await chrome.storage.session.remove(STORAGE_KEYS.pendingPreview)
+  }
 }
 
 async function patchSubmissionListActive(
