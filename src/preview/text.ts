@@ -1,5 +1,8 @@
+import { ensureHostPermission } from '../lib/host'
 import { extensionOf, isCodeFilename } from '../lib/mime'
+import type { ExtensionMessage, ExtensionResponse } from '../lib/types'
 import { highlightCode, languageForExt } from './highlight'
+import { parseLinkSubmission, toMarkdownLink } from './linkSubmission'
 import {
   applyFindHighlight,
   clearFindHighlight,
@@ -25,6 +28,193 @@ export async function renderTextPreview(
   if (text.length > MAX_CHARS) {
     text = text.slice(0, MAX_CHARS)
     truncated = true
+  }
+
+  const linkSubmission = parseLinkSubmission(text)
+  let linkBanner: HTMLElement | null = null
+
+  if (linkSubmission) {
+    const { url } = linkSubmission
+    linkBanner = document.createElement('div')
+    linkBanner.className = 'msp-link-submission'
+    linkBanner.setAttribute('role', 'region')
+    linkBanner.setAttribute('aria-label', 'Link submission')
+
+    const label = document.createElement('span')
+    label.className = 'msp-link-submission-label'
+    label.textContent = 'Link submission'
+
+    const urlLink = document.createElement('a')
+    urlLink.className = 'msp-link-submission-url'
+    urlLink.href = url
+    urlLink.target = '_blank'
+    urlLink.rel = 'noopener noreferrer'
+    urlLink.textContent = url
+    urlLink.title = url
+    urlLink.addEventListener('click', (event) => {
+      event.preventDefault()
+      window.open(url, '_blank', 'noopener,noreferrer')
+    })
+
+    const checkStatus = document.createElement('span')
+    checkStatus.className = 'msp-muted msp-link-submission-status'
+    checkStatus.setAttribute('aria-live', 'polite')
+
+    const flashCopied = (btn: HTMLButtonElement, labelText: string) => {
+      btn.textContent = 'Copied'
+      window.setTimeout(() => {
+        btn.textContent = labelText
+      }, 1200)
+    }
+
+    const copyLinkBtn = document.createElement('button')
+    copyLinkBtn.type = 'button'
+    copyLinkBtn.className = 'msp-icon-btn'
+    copyLinkBtn.textContent = 'Copy link'
+    copyLinkBtn.title = 'Copy link'
+    copyLinkBtn.addEventListener('click', () => {
+      void navigator.clipboard.writeText(url).then(() => {
+        flashCopied(copyLinkBtn, 'Copy link')
+      })
+    })
+
+    const copyMdBtn = document.createElement('button')
+    copyMdBtn.type = 'button'
+    copyMdBtn.className = 'msp-icon-btn'
+    copyMdBtn.textContent = 'Copy Markdown'
+    copyMdBtn.title = 'Copy Markdown'
+    copyMdBtn.addEventListener('click', () => {
+      void navigator.clipboard.writeText(toMarkdownLink(url, filename)).then(() => {
+        flashCopied(copyMdBtn, 'Copy Markdown')
+      })
+    })
+
+    const openNewTabBtn = document.createElement('button')
+    openNewTabBtn.type = 'button'
+    openNewTabBtn.className = 'msp-icon-btn'
+    openNewTabBtn.textContent = 'Open in new tab'
+    openNewTabBtn.title = 'Open in new tab'
+    openNewTabBtn.addEventListener('click', () => {
+      window.open(url, '_blank', 'noopener,noreferrer')
+    })
+
+    const openGradingBtn = document.createElement('button')
+    openGradingBtn.type = 'button'
+    openGradingBtn.className = 'msp-icon-btn'
+    openGradingBtn.textContent = 'Open in grading tab'
+    openGradingBtn.title = 'Open in grading tab'
+    openGradingBtn.addEventListener('click', () => {
+      if (openGradingBtn.disabled) return
+      openGradingBtn.disabled = true
+      void (async () => {
+        try {
+          // Request optional host permission in the click gesture (SW request often fails).
+          let origin: string
+          try {
+            origin = new URL(url).origin
+          } catch {
+            checkStatus.textContent = 'Invalid URL'
+            return
+          }
+          const granted = await ensureHostPermission(origin)
+          if (!granted) {
+            checkStatus.textContent = 'Host permission denied'
+            return
+          }
+          const message: ExtensionMessage = { type: 'OPEN_URL_IN_GRADING_TAB', url }
+          try {
+            const response = (await chrome.runtime.sendMessage(message)) as
+              | ExtensionResponse
+              | undefined
+            if (!response?.ok) {
+              checkStatus.textContent =
+                response && !response.ok && response.error
+                  ? response.error
+                  : 'Could not open in grading tab'
+            } else {
+              checkStatus.textContent = ''
+            }
+          } catch {
+            checkStatus.textContent = 'Could not open in grading tab'
+          }
+        } finally {
+          openGradingBtn.disabled = false
+        }
+      })()
+    })
+
+    const checkLinkBtn = document.createElement('button')
+    checkLinkBtn.type = 'button'
+    checkLinkBtn.className = 'msp-icon-btn'
+    checkLinkBtn.textContent = 'Check link'
+    checkLinkBtn.title = 'Check link'
+    checkLinkBtn.addEventListener('click', () => {
+      checkLinkBtn.disabled = true
+      checkStatus.textContent = 'Checking…'
+      void (async () => {
+        try {
+          let origin: string
+          try {
+            origin = new URL(url).origin
+          } catch {
+            checkStatus.textContent = 'Invalid URL'
+            return
+          }
+          const granted = await ensureHostPermission(origin)
+          if (!granted) {
+            checkStatus.textContent = 'Host permission denied'
+            return
+          }
+          const message: ExtensionMessage = { type: 'CHECK_URL_REACHABLE', url }
+          const response = (await chrome.runtime.sendMessage(message)) as
+            | ExtensionResponse
+            | undefined
+          if (!response) {
+            checkStatus.textContent = 'Check failed'
+            return
+          }
+          if (!response.ok) {
+            checkStatus.textContent = response.error || 'Check failed'
+            return
+          }
+          if (response.reachable === true) {
+            const statusPart =
+              typeof response.status === 'number' ? ` · HTTP ${response.status}` : ''
+            checkStatus.textContent = `Reachable${statusPart}`
+            return
+          }
+          if (response.reachable === false) {
+            const statusPart =
+              typeof response.status === 'number' ? ` · HTTP ${response.status}` : ''
+            const errPart = response.error ? ` · ${response.error}` : ''
+            checkStatus.textContent = `Unreachable${statusPart}${errPart}`
+            return
+          }
+          checkStatus.textContent = response.error || 'Check incomplete'
+        } catch {
+          checkStatus.textContent = 'Check failed'
+        } finally {
+          checkLinkBtn.disabled = false
+        }
+      })()
+    })
+
+    const actionsRow = document.createElement('div')
+    actionsRow.className = 'msp-link-submission-actions'
+    actionsRow.append(
+      copyLinkBtn,
+      copyMdBtn,
+      openNewTabBtn,
+      openGradingBtn,
+      checkLinkBtn,
+      checkStatus,
+    )
+
+    const head = document.createElement('div')
+    head.className = 'msp-link-submission-head'
+    head.append(label, urlLink)
+
+    linkBanner.append(head, actionsRow)
   }
 
   const toolbar = document.createElement('div')
@@ -114,7 +304,11 @@ export async function renderTextPreview(
 
   if (signal?.aborted) throw new DOMException('Preview aborted', 'AbortError')
   view.append(gutter, pre)
-  container.append(toolbar, view)
+  if (linkBanner) {
+    container.append(linkBanner, toolbar, view)
+  } else {
+    container.append(toolbar, view)
+  }
 
   let matchOffsets: number[] = []
   let matchIndex = -1

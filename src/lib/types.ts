@@ -129,6 +129,8 @@ export type ExtensionMessage =
   | { type: 'GET_HOST_CONFIG' }
   | { type: 'CLAIM_PREVIEW'; cacheKey: string }
   | { type: 'PING' }
+  | { type: 'OPEN_URL_IN_GRADING_TAB'; url: string }
+  | { type: 'CHECK_URL_REACHABLE'; url: string }
 
 export type ExtensionResponse =
   | {
@@ -138,5 +140,10 @@ export type ExtensionResponse =
       /** True when a download is in-flight but bytes are not ready yet. */
       pending?: true
       progress?: FetchProgress
+      /** Present for CHECK_URL_REACHABLE after a completed probe attempt. */
+      reachable?: boolean
+      status?: number
+      /** Soft note when ok:true but probe could not confirm reachability. */
+      error?: string
     }
   | { ok: false; error: string }

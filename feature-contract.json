@@ -1,64 +1,103 @@
 {
   "schema_version": "1.1",
-  "id": "grading-flow-polish",
+  "id": "link-submission-actions",
   "source": "standalone",
   "depends_on": [],
   "risk": "medium",
   "affected_layers": ["api", "ui", "tests"],
   "acceptance_criteria": [
-    "Side panel shows student display name (and userid when known) from the grading page",
-    "Keyboard shortcut in the side panel triggers Moodle next/previous student navigation on the grading tab",
-    "Each submission file chip can be marked reviewed; state is local per student+cmid and survives panel reloads",
-    "Reviewed state clears or keys correctly when switching students",
-    "Stale DOM on student switch does not publish previous files under the new student key",
-    "Unit tests cover student label parsing, reviewed-state storage, list publish plan, navigate control selection"
+    "Text preview detects a link submission when trimmed content is a single non-empty line that is a safe http(s) URL (blank trailing lines ignored)",
+    "When detected, show a Link submission banner with the clickable URL",
+    "Buttons: Copy link, Copy Markdown, Open in new tab, Open in grading tab, Check link",
+    "Copy link writes the raw URL; Copy Markdown writes [filename](url) or [url](url)",
+    "Open in new tab opens with noopener/noreferrer; never opens javascript:/data:/other schemes",
+    "Open in grading tab navigates lastGradingTabId via background message after ensuring host permission for that origin; falls back or errors clearly if no grading tab",
+    "Check link performs a short-timeout HEAD/GET reachability probe (request optional host permission for that origin if needed) and shows reachable / status / failed in the banner",
+    "Non-link text previews are unchanged (find/copy still work)",
+    "Unit tests cover detection helpers and markdown formatting"
   ],
   "requirement_ids": [],
   "project_constraints_ref": "",
-  "feature": "Student header identity, next/prev student hotkeys via content script, per-file local reviewed checklist",
+  "feature": "Detect one-line http(s) link submissions in text preview and offer copy/open/check actions",
   "stack_detected": {
     "language": "TypeScript",
-    "ui": "Vanilla DOM side panel + Moodle content script",
-    "api": "chrome.runtime messaging",
+    "ui": "Vanilla DOM side panel preview",
+    "api": "chrome.runtime messaging + optional_host_permissions",
     "test_command": "npm test"
   },
-  "api": {},
-  "ui": {},
+  "api": {
+    "endpoints": [
+      {
+        "name": "OPEN_URL_IN_GRADING_TAB",
+        "request": { "type": "OPEN_URL_IN_GRADING_TAB", "url": "string" },
+        "response": { "ok": "boolean", "error?": "string" },
+        "behavior": "Validate http(s) URL; ensure optional host permission for origin; chrome.tabs.update(lastGradingTabId, {url}); fail if no grading tab"
+      },
+      {
+        "name": "CHECK_URL_REACHABLE",
+        "request": { "type": "CHECK_URL_REACHABLE", "url": "string" },
+        "response": {
+          "ok": "boolean",
+          "reachable?": "boolean",
+          "status?": "number",
+          "error?": "string"
+        },
+        "behavior": "Validate http(s); ensure optional host permission for origin; HEAD then GET fallback with ~5s abort; redirect:manual; cancel response body"
+      }
+    ],
+    "data": {
+      "detection": "pure helper parseLinkSubmission(text) → { url } | null",
+      "schemes": ["http:", "https:"],
+      "reject": ["javascript:", "data:", "file:", "blob:", "about:"]
+    }
+  },
+  "ui": {
+    "surfaces": [
+      "src/preview/text.ts link banner + action buttons",
+      "src/sidepanel/styles.css banner styles"
+    ],
+    "behavior": [
+      "Banner appears above text toolbar/view when parseLinkSubmission succeeds",
+      "Clickable URL in banner opens new tab (same as Open in new tab)",
+      "Copy link / Copy Markdown show brief Copied feedback",
+      "Open in new tab uses window.open(url, '_blank', 'noopener,noreferrer')",
+      "Open in grading tab sends OPEN_URL_IN_GRADING_TAB after ensureHostPermission in click gesture",
+      "Check link sends CHECK_URL_REACHABLE after ensureHostPermission and updates status text",
+      "Existing Copy (full text) and find controls remain"
+    ]
+  },
   "tests": {
-    "must_pass": ["npm test", "npm run build"],
+    "must_pass": [
+      "parseLinkSubmission accepts single-line http(s) and trailing blank lines",
+      "parseLinkSubmission rejects multi-line body, empty, relative paths, javascript:",
+      "markdown helper formats [name](url)",
+      "npm test",
+      "npm run build"
+    ],
     "command": "npm test"
   },
   "out_of_scope": [
-    "Writing grades into Moodle",
-    "Excel/PDF memory opts",
-    "HEIC",
-    "Diff dual pane"
+    "Auto-opening links without user click",
+    "Previewing remote page content inside the side panel",
+    "Detecting multiple URLs in multi-line files",
+    "Changing Moodle grade fields"
   ],
-  "done_when": "testing specialist ran npm test and it passed",
+  "done_when": "testing specialist ran npm test and it passed; build green",
   "delivery": {
     "status": "complete",
     "specialists_run": ["backend", "frontend", "testing", "code-reviewer"],
     "tests": {
       "command": "npm test && npm run build",
       "result": "PASS",
-      "notes": "106 tests; review fixes for stale list publish, label clear, navigate tighten, numeric studentKey"
+      "notes": "119 tests; review nits fixed (body cancel, redirect:manual, grading-btn disable)"
     },
     "files_changed": [
-      "src/lib/moodleContext.ts",
-      "src/lib/moodleContext.test.ts",
-      "src/lib/types.ts",
-      "src/lib/reviewed.ts",
-      "src/lib/reviewed.test.ts",
-      "src/content/grading.ts",
-      "src/content/submissionListPublish.ts",
-      "src/content/submissionListPublish.test.ts",
-      "src/content/navigateStudent.ts",
-      "src/content/navigateStudent.test.ts",
-      "src/background.ts",
-      "src/sidepanel/index.html",
-      "src/sidepanel/main.ts",
+      "src/preview/linkSubmission.ts",
+      "src/preview/linkSubmission.test.ts",
+      "src/preview/text.ts",
       "src/sidepanel/styles.css",
-      "README.md",
+      "src/lib/types.ts",
+      "src/background.ts",
       "feature-contract.json"
     ]
   }

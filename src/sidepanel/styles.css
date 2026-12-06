@@ -676,6 +676,65 @@ body {
   font-weight: 600;
 }
 
+.msp-link-submission {
+  display: grid;
+  gap: 0.35rem;
+  margin-bottom: 0.45rem;
+  padding: 0.45rem 0.55rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--surface) 88%, var(--accent-soft));
+}
+
+.msp-link-submission-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem 0.65rem;
+  min-width: 0;
+}
+
+.msp-link-submission-label {
+  flex-shrink: 0;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+
+.msp-link-submission-url {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--accent);
+  font-size: 0.8rem;
+  text-decoration: underline;
+}
+
+.msp-link-submission-url:hover {
+  color: var(--ink);
+}
+
+.msp-link-submission-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  align-items: center;
+}
+
+.msp-link-submission-status {
+  margin: 0;
+  font-size: 0.75rem;
+  min-width: 0;
+}
+
+.msp-icon-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
 .msp-text-toolbar {
   display: flex;
   justify-content: space-between;

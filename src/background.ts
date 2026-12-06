@@ -1,5 +1,5 @@
 import { fetchToMemoryPreview } from './lib/fetchFile'
-import { getHostConfig } from './lib/host'
+import { ensureHostPermission, getHostConfig } from './lib/host'
 import {
   abortOtherInflight,
   claimOrStatus,
@@ -17,6 +17,8 @@ import {
   type SubmissionFile,
   type SubmissionListState,
 } from './lib/types'
+
+const LINK_CHECK_TIMEOUT_MS = 5000
 
 let lastStudentKey: string | undefined
 let lastPreviewSeq = 0
@@ -233,11 +235,138 @@ async function handleMessage(
       void chrome.action.setBadgeText({ text: '•' })
       return { ok: true }
     }
+    case 'OPEN_URL_IN_GRADING_TAB':
+      return openUrlInGradingTab(message.url)
+    case 'CHECK_URL_REACHABLE':
+      return checkUrlReachable(message.url)
     default: {
       const _exhaustive: never = message
       return { ok: false, error: `Unhandled message: ${JSON.stringify(_exhaustive)}` }
     }
   }
+}
+
+/** Parse and allow only http(s) absolute URLs. */
+function parseAllowedHttpUrl(
+  urlString: string,
+): { ok: true; url: URL } | { ok: false; error: string } {
+  if (typeof urlString !== 'string' || !urlString.trim()) {
+    return { ok: false, error: 'URL is required' }
+  }
+  let url: URL
+  try {
+    url = new URL(urlString.trim())
+  } catch {
+    return { ok: false, error: 'Invalid URL' }
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    return { ok: false, error: 'Only http(s) URLs are allowed' }
+  }
+  return { ok: true, url }
+}
+
+async function ensureOriginPermissionForUrl(url: URL): Promise<ExtensionResponse | null> {
+  const granted = await ensureHostPermission(url.origin)
+  if (!granted) {
+    return { ok: false, error: 'Host permission denied' }
+  }
+  return null
+}
+
+async function openUrlInGradingTab(urlString: string): Promise<ExtensionResponse> {
+  const parsed = parseAllowedHttpUrl(urlString)
+  if (!parsed.ok) return { ok: false, error: parsed.error }
+
+  if (typeof lastGradingTabId !== 'number') {
+    return { ok: false, error: 'No grading tab' }
+  }
+
+  const permissionError = await ensureOriginPermissionForUrl(parsed.url)
+  if (permissionError) return permissionError
+
+  try {
+    await chrome.tabs.update(lastGradingTabId, { url: parsed.url.href })
+    return { ok: true }
+  } catch (error) {
+    const text = error instanceof Error ? error.message : 'Failed to update grading tab'
+    return { ok: false, error: text }
+  }
+}
+
+async function checkUrlReachable(urlString: string): Promise<ExtensionResponse> {
+  const parsed = parseAllowedHttpUrl(urlString)
+  if (!parsed.ok) return { ok: false, error: parsed.error }
+
+  const permissionError = await ensureOriginPermissionForUrl(parsed.url)
+  if (permissionError) return permissionError
+
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), LINK_CHECK_TIMEOUT_MS)
+
+  try {
+    const headResult = await tryFetchStatus(parsed.url.href, 'HEAD', controller.signal)
+    if (headResult.kind === 'response') {
+      if (headResult.status === 405 || headResult.status === 501) {
+        const getResult = await tryFetchStatus(parsed.url.href, 'GET', controller.signal)
+        return finalizeReachability(getResult)
+      }
+      return { ok: true, reachable: true, status: headResult.status }
+    }
+
+    // Opaque / network failure on HEAD — fall back to GET before declaring unreachable.
+    const getResult = await tryFetchStatus(parsed.url.href, 'GET', controller.signal)
+    return finalizeReachability(getResult)
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+type FetchStatusResult =
+  | { kind: 'response'; status: number }
+  | { kind: 'error'; error: string; aborted: boolean }
+
+async function tryFetchStatus(
+  href: string,
+  method: 'HEAD' | 'GET',
+  signal: AbortSignal,
+): Promise<FetchStatusResult> {
+  if (signal.aborted) {
+    return { kind: 'error', error: 'Timed out', aborted: true }
+  }
+  try {
+    const response = await fetch(href, {
+      method,
+      signal,
+      // Do not follow redirects: keeps the probe on the granted origin and
+      // treats short-link 3xx as reachable without needing redirect-target permission.
+      redirect: 'manual',
+      // Avoid downloading large bodies on GET fallback; servers may ignore Range.
+      ...(method === 'GET' ? { headers: { Range: 'bytes=0-0' } } : {}),
+    })
+    // Drop the body immediately so Check link cannot buffer a large download.
+    try {
+      await response.body?.cancel()
+    } catch {
+      // ignore cancel failures
+    }
+    return { kind: 'response', status: response.status }
+  } catch (error) {
+    const aborted = signal.aborted
+    const text = aborted
+      ? 'Timed out'
+      : error instanceof Error
+        ? error.message
+        : 'Network error'
+    return { kind: 'error', error: text, aborted }
+  }
+}
+
+function finalizeReachability(result: FetchStatusResult): ExtensionResponse {
+  if (result.kind === 'response') {
+    return { ok: true, reachable: true, status: result.status }
+  }
+  // Probe ran (permission granted) but could not get a status — soft failure.
+  return { ok: true, reachable: false, error: result.error }
 }
 
 function rememberGradingTab(sender: chrome.runtime.MessageSender): void {
