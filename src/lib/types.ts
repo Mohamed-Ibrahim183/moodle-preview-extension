@@ -1,5 +1,7 @@
 export type PreviewKind =
   | 'image'
+  | 'video'
+  | 'audio'
   | 'pdf'
   | 'csv'
   | 'xlsx'
@@ -74,6 +76,8 @@ export interface RosterStudent {
   profileImageUrl?: string
   grade?: string
   gradeMax?: string
+  /** Moodle quickgrading Feedback comments text when the column is present. */
+  feedbackComment?: string
   status?: string
   files: SubmissionFile[]
 }
@@ -167,7 +171,7 @@ export type ExtensionMessage =
       selectedUserid?: string
     }
   | { type: 'SELECT_ROSTER_STUDENT'; userid: string }
-  | { type: 'SAVE_QUICK_GRADE'; userid: string; grade: string }
+  | { type: 'SAVE_QUICK_GRADE'; userid: string; grade: string; comment?: string }
 
 export type ExtensionResponse =
   | {

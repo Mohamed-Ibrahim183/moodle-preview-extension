@@ -6,6 +6,7 @@
 - Keep the Auto Preview control beside the Dark theme control in the side panel toolbar.
 - Want dark/light theme and fullscreen viewing for submission previews while grading.
 - On View all submissions, want a side-panel roster (avatar, id, name), prefetch, and numeric grading via Moodle quickgrading Save—not grading only in Moodle’s table UI.
+- Want side-panel feedback comments saved into Moodle’s Feedback comments (quickgrading) on Save, not local-only scratch notes.
 - After saving a grade from the panel, expect to return to the grading table automatically—do not leave the Moodle “Continue” confirmation page in the way.
 - For one-line http(s) URL text submissions, want in-preview link actions (copy / open) rather than raw text only.
 
@@ -16,7 +17,7 @@
 - Moodle host is configured in Options via optional host permissions; content scripts no-op unless the page origin matches that host.
 - Auto Preview must handle Moodle updating `userid` in the URL before the submission file links in the DOM swap.
 - Previews render in-session locally (no third-party upload); PDF uses PDF.js in the side panel rather than unreliable `<embed>` PDF viewing.
-- Supported preview kinds include images, PDF, DOCX, PPTX, ZIP/RAR archives (file tree), CSV/TSV, XLSX/XLS, Jupyter `.ipynb` notebooks, and a broad set of text/code files.
-- Side panel supports a multi-file strip, optional dual pane, local scratch notes, sibling prefetch, multi-Moodle host profiles, student header with next/prev (`Alt+←` / `Alt+→`), per-file reviewed checkmarks, and link-submission actions for single-line http(s) text.
-- On `action=grading` (View all submissions), the extension scrapes the current table page into a roster, prefetches neighbor files, and saves grades by writing `quickgrade_<userid>` then clicking Moodle’s quickgrading Save.
+- Supported preview kinds include images, PDF, DOCX, PPTX, video (mp4/webm/mov), audio (mp3/wav/m4a), ZIP/RAR archives (file tree), CSV/TSV, XLSX/XLS, Jupyter `.ipynb` notebooks, and a broad set of text/code files. Legacy `.doc`/`.ppt` stay unsupported.
+- Side panel supports a multi-file strip, optional dual pane, Moodle-backed feedback comments (with local draft cache), sibling prefetch, multi-Moodle host profiles, student header with next/prev (`Alt+←` / `Alt+→`), per-file reviewed checkmarks, and link-submission actions for single-line http(s) text.
+- On `action=grading` (View all submissions), the extension scrapes the current table page into a roster, prefetches neighbor files, and saves grades/comments by writing `quickgrade_<userid>` and `quickgrade_comments_<userid>` then clicking Moodle’s quickgrading Save.
 - After quickgrading Save, Moodle may land on `action=quickgradingresult`; the extension auto-clicks Continue and restores the selected roster student, and must never treat the grading table itself as that result page (that caused an infinite reload loop).

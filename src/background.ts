@@ -1,5 +1,6 @@
 import { fetchToMemoryPreview } from './lib/fetchFile'
 import { ensureHostPermission, getHostConfig } from './lib/host'
+import { tryFetchStatus, type FetchStatusResult } from './lib/linkCheck'
 import {
   abortOtherInflight,
   claimOrStatus,
@@ -343,46 +344,6 @@ async function checkUrlReachable(urlString: string): Promise<ExtensionResponse> 
   }
 }
 
-type FetchStatusResult =
-  | { kind: 'response'; status: number }
-  | { kind: 'error'; error: string; aborted: boolean }
-
-async function tryFetchStatus(
-  href: string,
-  method: 'HEAD' | 'GET',
-  signal: AbortSignal,
-): Promise<FetchStatusResult> {
-  if (signal.aborted) {
-    return { kind: 'error', error: 'Timed out', aborted: true }
-  }
-  try {
-    const response = await fetch(href, {
-      method,
-      signal,
-      // Do not follow redirects: keeps the probe on the granted origin and
-      // treats short-link 3xx as reachable without needing redirect-target permission.
-      redirect: 'manual',
-      // Avoid downloading large bodies on GET fallback; servers may ignore Range.
-      ...(method === 'GET' ? { headers: { Range: 'bytes=0-0' } } : {}),
-    })
-    // Drop the body immediately so Check link cannot buffer a large download.
-    try {
-      await response.body?.cancel()
-    } catch {
-      // ignore cancel failures
-    }
-    return { kind: 'response', status: response.status }
-  } catch (error) {
-    const aborted = signal.aborted
-    const text = aborted
-      ? 'Timed out'
-      : error instanceof Error
-        ? error.message
-        : 'Network error'
-    return { kind: 'error', error: text, aborted }
-  }
-}
-
 function finalizeReachability(result: FetchStatusResult): ExtensionResponse {
   if (result.kind === 'response') {
     return { ok: true, reachable: true, status: result.status }
@@ -447,6 +408,8 @@ function sanitizeRosterStudents(students: RosterStudent[] | undefined): RosterSt
         typeof student.gradeMax === 'string' && student.gradeMax.trim()
           ? student.gradeMax.trim()
           : undefined,
+      feedbackComment:
+        typeof student.feedbackComment === 'string' ? student.feedbackComment : undefined,
       status:
         typeof student.status === 'string' && student.status.trim()
           ? student.status.trim()

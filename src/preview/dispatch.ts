@@ -1,7 +1,9 @@
 import type { PreviewKind } from '../lib/types'
+import { renderAudioPreview } from './audio'
 import { renderCsvPreview } from './csv'
 import { renderImagePreview, type ImagePreviewControls } from './image'
 import { renderTextPreview } from './text'
+import { renderVideoPreview } from './video'
 
 export interface RenderOptions {
   maxPdfPages?: number
@@ -33,6 +35,14 @@ export async function renderPreview(
     case 'image': {
       const result = renderImagePreview(container, blob, filename)
       return { cleanup: result.cleanup, imageControls: result.controls }
+    }
+    case 'video': {
+      const result = renderVideoPreview(container, blob, filename, signal)
+      return { cleanup: result.cleanup }
+    }
+    case 'audio': {
+      const result = renderAudioPreview(container, blob, filename, signal)
+      return { cleanup: result.cleanup }
     }
     case 'pdf': {
       const { renderPdfPreview } = await import('./pdf')

@@ -19,14 +19,24 @@ describe('extensionOf', () => {
 describe('detectPreviewKind', () => {
   it('classifies by extension', () => {
     expect(detectPreviewKind('photo.png')).toBe('image')
+    expect(detectPreviewKind('clip.mp4')).toBe('video')
+    expect(detectPreviewKind('demo.webm')).toBe('video')
+    expect(detectPreviewKind('phone.mov')).toBe('video')
+    expect(detectPreviewKind('voice.mp3')).toBe('audio')
+    expect(detectPreviewKind('sample.wav')).toBe('audio')
+    expect(detectPreviewKind('voice.m4a')).toBe('audio')
     expect(detectPreviewKind('brief.pdf')).toBe('pdf')
     expect(detectPreviewKind('data.csv')).toBe('csv')
     expect(detectPreviewKind('marks.xlsx')).toBe('xlsx')
     expect(detectPreviewKind('legacy.xls')).toBe('xlsx')
     expect(detectPreviewKind('essay.docx')).toBe('docx')
+    expect(detectPreviewKind('legacy.doc')).toBe('unsupported')
     expect(detectPreviewKind('notes.txt')).toBe('text')
     expect(detectPreviewKind('main.py')).toBe('text')
     expect(detectPreviewKind('slides.pptx')).toBe('pptx')
+    expect(detectPreviewKind('deck.pptm')).toBe('pptx')
+    expect(detectPreviewKind('show.ppsx')).toBe('pptx')
+    expect(detectPreviewKind('legacy.ppt')).toBe('unsupported')
     expect(detectPreviewKind('pack.zip')).toBe('archive')
     expect(detectPreviewKind('bundle.rar')).toBe('archive')
     expect(detectPreviewKind('lab.ipynb')).toBe('ipynb')
@@ -41,9 +51,42 @@ describe('detectPreviewKind', () => {
   it('falls back to content-type', () => {
     expect(detectPreviewKind('download', 'application/pdf')).toBe('pdf')
     expect(detectPreviewKind('download', 'image/jpeg')).toBe('image')
+    expect(detectPreviewKind('download', 'video/mp4')).toBe('video')
+    expect(detectPreviewKind('download', 'video/webm')).toBe('video')
+    expect(detectPreviewKind('download', 'video/quicktime')).toBe('video')
+    expect(detectPreviewKind('download', 'audio/mpeg')).toBe('audio')
+    expect(detectPreviewKind('download', 'audio/wav')).toBe('audio')
+    expect(detectPreviewKind('download', 'audio/mp4')).toBe('audio')
     expect(detectPreviewKind('download', 'text/plain')).toBe('text')
     expect(detectPreviewKind('download', 'application/x-ipynb+json')).toBe('ipynb')
     expect(detectPreviewKind('download', 'application/typescript')).toBe('text')
+    expect(
+      detectPreviewKind(
+        'download',
+        'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+      ),
+    ).toBe('pptx')
+    expect(
+      detectPreviewKind(
+        'download',
+        'application/vnd.openxmlformats-officedocument.presentationml.slideshow',
+      ),
+    ).toBe('pptx')
+  })
+
+  it('does not treat bare legacy PowerPoint MIME as pptx without OOXML extension', () => {
+    expect(detectPreviewKind('download', 'application/vnd.ms-powerpoint')).toBe(
+      'unsupported',
+    )
+    expect(detectPreviewKind('legacy.ppt', 'application/vnd.ms-powerpoint')).toBe(
+      'unsupported',
+    )
+    expect(detectPreviewKind('slides.pptx', 'application/vnd.ms-powerpoint')).toBe(
+      'pptx',
+    )
+    expect(detectPreviewKind('deck.pptm', 'application/vnd.ms-powerpoint')).toBe(
+      'pptx',
+    )
   })
 
   it('rejects HTML/SVG even when named like a previewable file', () => {

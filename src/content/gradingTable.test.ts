@@ -1,9 +1,11 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  applyQuickGradeComment,
   applyQuickGradeValue,
   clickContinueToGrading,
   detectRowUserId,
   findContinueToGradingControl,
+  findQuickGradeCommentInput,
   findQuickGradeSaveControl,
   isGradingTablePage,
   isQuickGradingResultPage,
@@ -74,6 +76,9 @@ describe('scrapeGradingTableRows', () => {
                 / 100.00
               </td>
               <td>
+                <textarea class="quickgrade" name="quickgrade_comments_41">Nice work</textarea>
+              </td>
+              <td>
                 <a href="https://moodle.example/pluginfile.php/2/assignsubmission_file/submission_files/9/lab.rar">lab.rar</a>
                 <a href="https://moodle.example/pluginfile.php/2/assignsubmission_file/submission_files/9/notes.pdf">notes.pdf</a>
               </td>
@@ -92,6 +97,9 @@ describe('scrapeGradingTableRows', () => {
                 / 100.00
               </td>
               <td>
+                <textarea class="quickgrade" name="quickgrade_comments_42"></textarea>
+              </td>
+              <td>
                 <a href="https://moodle.example/pluginfile.php/2/assignsubmission_file/submission_files/10/hw.txt">hw.txt</a>
               </td>
             </tr>
@@ -102,7 +110,7 @@ describe('scrapeGradingTableRows', () => {
     `)
   })
 
-  it('extracts userid, identity, grade, image, and row-scoped files', () => {
+  it('extracts userid, identity, grade, feedback comment, image, and row-scoped files', () => {
     const students = scrapeGradingTableRows(document)
     expect(students).toHaveLength(2)
 
@@ -112,6 +120,7 @@ describe('scrapeGradingTableRows', () => {
       name: 'Ahmed Sherif',
       grade: '12',
       gradeMax: '100.00',
+      feedbackComment: 'Nice work',
       status: 'Submitted for grading',
       profileImageUrl: `${location.origin}/pluginfile.php/1/user/icon/f1`,
     })
@@ -124,6 +133,7 @@ describe('scrapeGradingTableRows', () => {
       userid: '42',
       name: 'Mariam',
       grade: undefined,
+      feedbackComment: '',
     })
     expect(students[1]?.files).toEqual([
       expect.objectContaining({ filename: 'hw.txt' }),
@@ -143,6 +153,7 @@ describe('applyQuickGradeValue / saveQuickGrade', () => {
         <table class="gradingtable"><tbody>
           <tr>
             <td><input type="text" class="quickgrade" name="quickgrade_7" value="" /></td>
+            <td><textarea class="quickgrade" name="quickgrade_comments_7">old</textarea></td>
           </tr>
         </tbody></table>
         <input type="submit" name="savequickgrades" value="Save" />
@@ -157,7 +168,20 @@ describe('applyQuickGradeValue / saveQuickGrade', () => {
     expect(input.value).toBe('88.5')
   })
 
-  it('clicks Moodle save after writing', () => {
+  it('writes feedback comment and fires input/change', () => {
+    const textarea = findQuickGradeCommentInput(document, '7')!
+    const inputSpy = vi.fn()
+    const changeSpy = vi.fn()
+    textarea.addEventListener('input', inputSpy)
+    textarea.addEventListener('change', changeSpy)
+
+    expect(applyQuickGradeComment(document, '7', 'Looks good')).toEqual({ ok: true })
+    expect(textarea.value).toBe('Looks good')
+    expect(inputSpy).toHaveBeenCalled()
+    expect(changeSpy).toHaveBeenCalled()
+  })
+
+  it('clicks Moodle save after writing grade only when comment is omitted', () => {
     const save = findQuickGradeSaveControl(document)!
     let clicked = false
     save.addEventListener('click', (event) => {
@@ -169,6 +193,88 @@ describe('applyQuickGradeValue / saveQuickGrade', () => {
     expect((document.querySelector('input[name="quickgrade_7"]') as HTMLInputElement).value).toBe(
       '90',
     )
+    expect(
+      (document.querySelector('textarea[name="quickgrade_comments_7"]') as HTMLTextAreaElement)
+        .value,
+    ).toBe('old')
+  })
+
+  it('writes grade and comment then clicks Save', () => {
+    const save = findQuickGradeSaveControl(document)!
+    let clicked = false
+    save.addEventListener('click', (event) => {
+      event.preventDefault()
+      clicked = true
+    })
+    expect(saveQuickGrade(document, '7', '91', 'Revised feedback')).toEqual({ ok: true })
+    expect(clicked).toBe(true)
+    expect((document.querySelector('input[name="quickgrade_7"]') as HTMLInputElement).value).toBe(
+      '91',
+    )
+    expect(
+      (document.querySelector('textarea[name="quickgrade_comments_7"]') as HTMLTextAreaElement)
+        .value,
+    ).toBe('Revised feedback')
+  })
+
+  it('clears comment when empty string is provided', () => {
+    expect(saveQuickGrade(document, '7', '92', '')).toEqual({ ok: true })
+    expect(
+      (document.querySelector('textarea[name="quickgrade_comments_7"]') as HTMLTextAreaElement)
+        .value,
+    ).toBe('')
+  })
+
+  it('errors without mutating grade when non-empty comment and textarea missing', () => {
+    const gradeInput = document.querySelector('input[name="quickgrade_7"]') as HTMLInputElement
+    gradeInput.value = '5'
+    document.querySelector('textarea[name="quickgrade_comments_7"]')?.remove()
+    const save = findQuickGradeSaveControl(document)!
+    let clicked = false
+    save.addEventListener('click', (event) => {
+      event.preventDefault()
+      clicked = true
+    })
+    const result = saveQuickGrade(document, '7', '10', 'Please enable comments')
+    expect(result).toMatchObject({ ok: false })
+    expect(result.ok === false && result.error).toMatch(/Feedback comments/i)
+    expect(clicked).toBe(false)
+    expect(gradeInput.value).toBe('5')
+  })
+
+  it('proceeds grade-only when empty comment and textarea missing', () => {
+    document.querySelector('textarea[name="quickgrade_comments_7"]')?.remove()
+    const save = findQuickGradeSaveControl(document)!
+    let clicked = false
+    save.addEventListener('click', (event) => {
+      event.preventDefault()
+      clicked = true
+    })
+    expect(saveQuickGrade(document, '7', '10', '')).toEqual({ ok: true })
+    expect(clicked).toBe(true)
+  })
+
+  it('proceeds grade-only when whitespace-only comment and textarea missing', () => {
+    document.querySelector('textarea[name="quickgrade_comments_7"]')?.remove()
+    const save = findQuickGradeSaveControl(document)!
+    let clicked = false
+    save.addEventListener('click', (event) => {
+      event.preventDefault()
+      clicked = true
+    })
+    expect(saveQuickGrade(document, '7', '11', '   ')).toEqual({ ok: true })
+    expect(clicked).toBe(true)
+    expect((document.querySelector('input[name="quickgrade_7"]') as HTMLInputElement).value).toBe(
+      '11',
+    )
+  })
+
+  it('writes raw whitespace comment when textarea exists', () => {
+    expect(saveQuickGrade(document, '7', '12', '  ')).toEqual({ ok: true })
+    expect(
+      (document.querySelector('textarea[name="quickgrade_comments_7"]') as HTMLTextAreaElement)
+        .value,
+    ).toBe('  ')
   })
 
   it('errors when quick grade field is missing', () => {

@@ -21,6 +21,10 @@ export function kindScore(kind: PreviewKind): number {
       return 40
     case 'image':
       return 35
+    case 'video':
+      return 34
+    case 'audio':
+      return 32
     case 'csv':
       return 30
     case 'archive':

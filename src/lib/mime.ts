@@ -1,12 +1,22 @@
 import type { PreviewKind } from './types'
 
 const IMAGE_EXT = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'tif', 'tiff', 'avif'])
+const VIDEO_EXT = new Set(['mp4', 'webm', 'mov'])
+const AUDIO_EXT = new Set(['mp3', 'wav', 'm4a'])
 const PDF_EXT = new Set(['pdf'])
 const CSV_EXT = new Set(['csv', 'tsv'])
 const XLSX_EXT = new Set(['xlsx', 'xls', 'xlsm', 'ods'])
 const DOCX_EXT = new Set(['docx'])
 const ARCHIVE_EXT = new Set(['zip', 'rar', '7z'])
-const PPTX_EXT = new Set(['pptx'])
+const PPTX_EXT = new Set(['pptx', 'pptm', 'ppsx'])
+
+/** OOXML presentation family — never treat bare legacy binary PPT MIME as these. */
+const PPTX_OOXML_MIME = new Set([
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  'application/vnd.openxmlformats-officedocument.presentationml.slideshow',
+  'application/vnd.ms-powerpoint.presentation.macroEnabled.12',
+  'application/vnd.ms-powerpoint.slideshow.macroEnabled.12',
+])
 const IPYNB_EXT = new Set(['ipynb'])
 
 /** Extensionless filenames that are still plain text / source. */
@@ -401,6 +411,8 @@ export function detectPreviewKind(
   }
 
   if (mime.startsWith('image/') && mime !== 'image/svg+xml') return 'image'
+  if (mime.startsWith('video/')) return 'video'
+  if (mime.startsWith('audio/')) return 'audio'
   if (mime === 'application/pdf') return 'pdf'
   if (mime === 'text/csv' || mime === 'text/tab-separated-values') return 'csv'
   if (
@@ -416,11 +428,12 @@ export function detectPreviewKind(
   ) {
     return 'docx'
   }
-  if (
-    mime ===
-      'application/vnd.openxmlformats-officedocument.presentationml.presentation' ||
-    mime === 'application/vnd.ms-powerpoint'
-  ) {
+  if (PPTX_OOXML_MIME.has(mime)) {
+    return 'pptx'
+  }
+  // Legacy binary MIME is ambiguous (.ppt vs mislabeled OOXML). Only trust it
+  // when the filename extension is an OOXML pptx-family type.
+  if (mime === 'application/vnd.ms-powerpoint' && PPTX_EXT.has(ext)) {
     return 'pptx'
   }
   if (
@@ -462,6 +475,8 @@ export function detectPreviewKind(
   }
 
   if (IMAGE_EXT.has(ext)) return 'image'
+  if (VIDEO_EXT.has(ext)) return 'video'
+  if (AUDIO_EXT.has(ext)) return 'audio'
   if (PDF_EXT.has(ext)) return 'pdf'
   if (CSV_EXT.has(ext)) return 'csv'
   if (XLSX_EXT.has(ext)) return 'xlsx'

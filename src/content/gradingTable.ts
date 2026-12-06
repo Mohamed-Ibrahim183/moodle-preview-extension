@@ -226,6 +226,12 @@ function rowGrade(row: Element, userid: string): { grade?: string; gradeMax?: st
   return { grade, gradeMax }
 }
 
+function rowFeedbackComment(row: Element, userid: string): string | undefined {
+  const textarea = row.querySelector(`textarea[name="quickgrade_comments_${userid}"]`)
+  if (!(textarea instanceof HTMLTextAreaElement)) return undefined
+  return textarea.value
+}
+
 function rowStatus(row: Element): string | undefined {
   const status =
     row.querySelector('.submissionstatussubmitted, .submissionstatus, [class*="submissionstatus"]')
@@ -283,6 +289,7 @@ export function scrapeGradingTableRows(doc: Document = document): RosterStudent[
       profileImageUrl: rowProfileImageUrl(row),
       grade,
       gradeMax,
+      feedbackComment: rowFeedbackComment(row, userid),
       status: rowStatus(row),
       files: rowFiles(row),
     })
@@ -297,6 +304,15 @@ export function findQuickGradeInput(
 ): HTMLInputElement | HTMLSelectElement | null {
   const named = doc.querySelector(`[name="quickgrade_${userid}"]`)
   if (named instanceof HTMLInputElement || named instanceof HTMLSelectElement) return named
+  return null
+}
+
+export function findQuickGradeCommentInput(
+  doc: Document,
+  userid: string,
+): HTMLTextAreaElement | null {
+  const named = doc.querySelector(`textarea[name="quickgrade_comments_${userid}"]`)
+  if (named instanceof HTMLTextAreaElement) return named
   return null
 }
 
@@ -365,17 +381,69 @@ export function applyQuickGradeValue(
   return { ok: true }
 }
 
+/** Set the Feedback comments textarea for one student. Does not submit. */
+export function applyQuickGradeComment(
+  doc: Document,
+  userid: string,
+  comment: string,
+): { ok: true } | { ok: false; error: string } {
+  if (!isMoodleUserId(userid)) {
+    return { ok: false, error: 'Invalid student userid.' }
+  }
+  const input = findQuickGradeCommentInput(doc, userid)
+  if (!input) {
+    return {
+      ok: false,
+      error:
+        'Feedback comments field not found. Enable the Feedback comments column on the Moodle grading table (Quick grading).',
+    }
+  }
+
+  input.value = comment
+  input.dispatchEvent(new Event('input', { bubbles: true }))
+  input.dispatchEvent(new Event('change', { bubbles: true }))
+  return { ok: true }
+}
+
 /**
- * Write one quick grade and click Moodle's Save. Moodle will POST the whole
- * form and reload — callers should expect the tab to navigate.
+ * Write one quick grade (and optional feedback comment) then click Moodle's Save.
+ * Moodle will POST the whole form and reload — callers should expect the tab to navigate.
+ *
+ * `comment` omitted → grade-only (do not touch the comment field).
+ * `comment` string (including `''`) → write raw value when the textarea exists.
+ * Non-empty (after trim) comment with a missing textarea fails without mutating
+ * the grade field or clicking Save. Empty/whitespace-only + missing field → grade-only.
  */
 export function saveQuickGrade(
   doc: Document,
   userid: string,
   grade: string,
+  comment?: string,
 ): ExtensionResponse {
+  // Require the comment field before touching the grade when a real comment is sent.
+  // Otherwise a failed comment write would leave the grade input dirty for a later form Save.
+  if (comment !== undefined && comment.trim() !== '') {
+    if (!findQuickGradeCommentInput(doc, userid)) {
+      return {
+        ok: false,
+        error:
+          'Feedback comments field not found. Enable the Feedback comments column on the Moodle grading table (Quick grading).',
+      }
+    }
+  }
+
   const applied = applyQuickGradeValue(doc, userid, grade)
   if (!applied.ok) return applied
+
+  if (comment !== undefined) {
+    const commentInput = findQuickGradeCommentInput(doc, userid)
+    if (commentInput) {
+      // Write the raw string (including '' to clear); trim was only for the require-field check.
+      const commented = applyQuickGradeComment(doc, userid, comment)
+      if (!commented.ok) return commented
+    }
+    // Empty/whitespace comment + missing field: proceed grade-only.
+  }
 
   const save = findQuickGradeSaveControl(doc)
   if (!save) {

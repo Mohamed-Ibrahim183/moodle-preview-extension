@@ -1,3 +1,4 @@
+import '@meshesha/pptxjs/style.css'
 import {
   fetchSubmissionFile,
   memoryToFetched,
@@ -84,6 +85,8 @@ let secondaryGeneration = 0
 let renderAbort: AbortController | undefined
 let secondaryAbort: AbortController | undefined
 let notesSaveTimer: number | undefined
+/** Last Moodle feedbackComment written into the notes textarea (dirty-draft guard). */
+let lastLoadedMoodleComment: string | undefined
 let reviewedUrls = new Set<string>()
 let reviewedStorageKeyCurrent = ''
 let rosterStudents: RosterStudent[] = []
@@ -783,8 +786,17 @@ function showUnsupported(
 
   const body = document.createElement('p')
   body.className = 'msp-muted'
-  body.textContent =
-    'Supported: images, PDF, Word (.docx), PowerPoint (.pptx), Excel, CSV, ZIP/RAR archives, Jupyter notebooks (.ipynb), and text/code.'
+  const ext = extensionOf(filename)
+  if (ext === 'doc') {
+    body.textContent =
+      'Legacy Word .doc is not supported (in-panel preview needs .docx). Open the file in Moodle, or ask the student to resubmit as .docx.'
+  } else if (ext === 'ppt') {
+    body.textContent =
+      'Legacy PowerPoint .ppt is not supported (in-panel preview needs .pptx / .pptm / .ppsx). Open the file in Moodle, or ask the student to resubmit in a modern format.'
+  } else {
+    body.textContent =
+      'Supported: images, video (.mp4/.webm/.mov), audio (.mp3/.wav/.m4a), PDF, Word (.docx), PowerPoint (.pptx/.pptm/.ppsx), Excel, CSV, ZIP/RAR archives, Jupyter notebooks (.ipynb), and text/code.'
+  }
 
   const openBtn = document.createElement('button')
   openBtn.type = 'button'
@@ -803,6 +815,10 @@ function kindLabel(kind: PreviewKind, bytes: number): string {
   switch (kind) {
     case 'image':
       return `Image · ${size}`
+    case 'video':
+      return `Video · ${size}`
+    case 'audio':
+      return `Audio · ${size}`
     case 'pdf':
       return `PDF · ${size}`
     case 'csv':
@@ -909,6 +925,7 @@ async function loadGradingRoster(): Promise<void> {
   if (roster.cmid) currentCmid = roster.cmid
   renderRosterList()
   renderStudentLine()
+  await refreshNotesPanel()
 }
 
 function renderRosterList(): void {
@@ -1035,6 +1052,7 @@ async function selectRosterStudent(userid: string): Promise<void> {
   }
   renderRosterList()
   renderStudentLine()
+  await refreshNotesPanel()
   statusLine.textContent = 'Loading student…'
   const message: ExtensionMessage = { type: 'SELECT_ROSTER_STUDENT', userid }
   try {
@@ -1063,10 +1081,12 @@ async function saveQuickGradeFromPanel(): Promise<void> {
   savingGrade = true
   saveGradeBtn.disabled = true
   statusLine.textContent = 'Saving grade to Moodle…'
+  const comment = scratchNotes.value
   const message: ExtensionMessage = {
     type: 'SAVE_QUICK_GRADE',
     userid: student.userid,
     grade,
+    comment,
   }
   try {
     const response = (await chrome.runtime.sendMessage(message)) as ExtensionResponse | undefined
@@ -1080,9 +1100,10 @@ async function saveQuickGradeFromPanel(): Promise<void> {
     statusLine.textContent = 'Grade saved — returning to the grading table…'
     const idx = rosterStudents.findIndex((s) => s.userid === student.userid)
     if (idx >= 0) {
-      rosterStudents[idx] = { ...rosterStudents[idx]!, grade }
+      rosterStudents[idx] = { ...rosterStudents[idx]!, grade, feedbackComment: comment }
       renderRosterList()
     }
+    void persistNotes()
   } catch (error) {
     statusLine.textContent =
       error instanceof Error ? error.message : 'Could not save grade'
@@ -1163,11 +1184,32 @@ async function toggleReviewed(url: string): Promise<void> {
 async function refreshNotesPanel(): Promise<void> {
   if (!currentOrigin || !currentStudentKey) {
     notesPanel.hidden = true
+    lastLoadedMoodleComment = undefined
     return
   }
   notesPanel.hidden = false
   const key = noteStorageKey(currentOrigin, currentCmid ?? '', currentStudentKey)
+  const studentChanged = scratchNotes.dataset.noteKey !== key
   scratchNotes.dataset.noteKey = key
+  // Don't clobber an in-progress edit.
+  if (document.activeElement === scratchNotes) return
+
+  const student = selectedRosterStudent()
+  // Moodle roster value is source of truth on student select; on roster refresh,
+  // only overwrite when the textarea still matches the last loaded Moodle value
+  // (not a dirty local draft).
+  if (student && typeof student.feedbackComment === 'string') {
+    const moodleValue = student.feedbackComment
+    if (studentChanged || scratchNotes.value === lastLoadedMoodleComment) {
+      scratchNotes.value = moodleValue
+      lastLoadedMoodleComment = moodleValue
+    } else if (scratchNotes.value === moodleValue) {
+      // Already matches Moodle (e.g. right after Save) — refresh dirty baseline.
+      lastLoadedMoodleComment = moodleValue
+    }
+    return
+  }
+  lastLoadedMoodleComment = undefined
   scratchNotes.value = await loadScratchNote(key)
 }
 

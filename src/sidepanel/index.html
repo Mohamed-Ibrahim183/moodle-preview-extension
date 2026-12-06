@@ -85,7 +85,9 @@
         <span class="msp-grade-max" id="gradeMaxLabel"></span>
         <button type="button" class="msp-button" id="saveGradeBtn">Save to Moodle</button>
       </div>
-      <p class="msp-muted msp-grade-hint">Writes Moodle quick grading and clicks Save on the open page.</p>
+      <p class="msp-muted msp-grade-hint">
+        Writes grade and feedback comment to Moodle quick grading, then clicks Save.
+      </p>
     </section>
 
     <section id="fileStrip" class="msp-file-strip" hidden>
@@ -124,14 +126,14 @@
 
     <section id="notesPanel" class="msp-notes-panel" hidden>
       <div class="msp-notes-header">
-        <strong>Scratch notes</strong>
-        <span class="msp-muted">Local only — not saved to Moodle</span>
+        <strong>Feedback comment</strong>
+        <span class="msp-muted">Saved to Moodle on Save</span>
       </div>
       <textarea
         id="scratchNotes"
         class="msp-notes-input"
         rows="3"
-        placeholder="Private grading notes for this student…"
+        placeholder="Feedback comment for this student…"
       ></textarea>
     </section>
 

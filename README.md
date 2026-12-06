@@ -5,9 +5,10 @@ Chrome extension that opens a **side panel** while you grade Moodle assignments 
 Supported:
 
 - Images (PNG, JPEG, GIF, WebP, …) with zoom / fit / fullscreen
+- Video (`.mp4`, `.webm`, `.mov`) and audio (`.mp3`, `.wav`, `.m4a`) via HTML5 players
 - PDF (PDF.js): lazy pages, page jump, rotate, find-in-document
 - Word `.docx` (selectable + copy)
-- PowerPoint `.pptx` (slide navigator, text + images)
+- PowerPoint `.pptx` / `.pptm` / `.ppsx` (visual slide preview; approximate text/images fallback)
 - CSV / TSV (table preview)
 - Excel `.xlsx` / `.xls` (sheet tabs, first ~500 rows)
 - ZIP / RAR archives (expandable file tree → open any supported member)
@@ -24,7 +25,7 @@ Also included:
 - Prefetch of sibling submission files
 - ZIP/RAR auto-opens the best member when possible
 - Optional dual pane (Alt-click / right-click a file chip)
-- Local scratch notes per student (never written to Moodle)
+- Feedback comments per student (saved to Moodle with the grade; local draft while switching)
 - Multiple Moodle site profiles in Options
 
 Files are fetched with your Moodle session and rendered **locally**. Nothing is uploaded to a third-party server.
@@ -80,4 +81,4 @@ After code changes, click **Reload** on `chrome://extensions`.
 - Optional host permission for each Moodle origin you configure
 - 25 MB preview size cap
 - Local rendering only
-- Scratch notes and reviewed checkmarks stay in `chrome.storage.local` on your machine
+- Feedback comment drafts and reviewed checkmarks stay in `chrome.storage.local`; comments are written to Moodle on Save when the Feedback comments column is available

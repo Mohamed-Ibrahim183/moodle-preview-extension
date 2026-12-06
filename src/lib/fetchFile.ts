@@ -217,6 +217,30 @@ function mimeForPreview(
         return 'image/png'
     }
   }
+  if (kind === 'video') {
+    if (header.startsWith('video/')) return header
+    switch (extensionOf(filename)) {
+      case 'webm':
+        return 'video/webm'
+      case 'mov':
+        return 'video/quicktime'
+      case 'mp4':
+      default:
+        return 'video/mp4'
+    }
+  }
+  if (kind === 'audio') {
+    if (header.startsWith('audio/')) return header
+    switch (extensionOf(filename)) {
+      case 'wav':
+        return 'audio/wav'
+      case 'm4a':
+        return 'audio/mp4'
+      case 'mp3':
+      default:
+        return 'audio/mpeg'
+    }
+  }
   if (kind === 'pdf') return 'application/pdf'
   if (kind === 'csv') return header || 'text/csv'
   if (kind === 'xlsx') {

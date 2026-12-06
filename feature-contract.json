@@ -1,123 +1,93 @@
 {
   "schema_version": "1.1",
-  "id": "grading-table-roster",
+  "id": "media-preview-video-audio",
   "source": "standalone",
   "depends_on": [],
-  "risk": "medium",
-  "affected_layers": ["api", "ui", "tests"],
+  "risk": "low",
+  "affected_layers": ["ui", "tests"],
   "acceptance_criteria": [
-    "On Moodle View all submissions (action=grading) with quickgrading, the extension publishes a roster for the current table page only",
-    "Each roster row includes Moodle userid, display name, institutional idnumber when visible, profile image URL when present, current grade value, grade max when visible, and submission files scoped to that row",
-    "Side panel shows a selectable student list with profile image, idnumber/userid, and name",
-    "Selecting a student loads that student's files into the existing strip/preview pipeline without flashing another student's files",
-    "With prefetch enabled, selecting a student prefetches their files and warms a few neighboring students' primary files",
-    "Side panel exposes a numeric grade field and Save that writes quickgrade_<userid> in the open Moodle page and clicks Moodle's quickgrading Save",
-    "Save fails clearly when quickgrading inputs or the Save control are missing (e.g. quickgrading off)",
-    "Single-student grader pages keep existing Prev/Next Auto Preview behavior; roster UI appears when a roster is published",
-    "Unit tests cover grading-table detection, row scrape, grade write helpers"
+    "Side panel previews .mp4, .webm, .mov with an in-panel HTML5 video player (controls, local blob URL)",
+    "Side panel previews .mp3, .wav, .m4a with an in-panel HTML5 audio player (controls, local blob URL)",
+    "Cleanup revokes object URLs; AbortSignal aborts cleanly when switching files",
+    "detectPreviewKind maps video/audio extensions and common MIMEs; does not weaken SVG/HTML safety blocks",
+    "scoreLink ranks video/audio as previewable (near image)",
+    "kindLabel and supported-types copy mention video/audio",
+    "Legacy .doc remains unsupported with clearer messaging (mammoth cannot parse .doc); no heavy OLE dependency",
+    "Unit tests cover mime detection for video/audio extensions; npm test passes"
   ],
   "requirement_ids": [],
   "project_constraints_ref": "",
-  "feature": "Grading-table roster with student details, prefetch, and grade-from-extension via Moodle quickgrading Save",
+  "feature": "Add in-panel video and audio submission preview; clarify legacy .doc unsupported messaging",
   "stack_detected": {
     "language": "TypeScript",
     "ui": "Vanilla DOM side panel",
-    "api": "chrome.runtime messaging + content-script DOM writeback",
+    "api": "none (local blob preview)",
     "test_command": "npm test"
   },
   "api": {
-    "endpoints": [
-      {
-        "name": "ROSTER_UPDATE",
-        "request": {
-          "type": "ROSTER_UPDATE",
-          "cmid": "string?",
-          "students": "RosterStudent[]",
-          "selectedUserid?": "string"
-        },
-        "response": { "ok": "boolean", "error?": "string" },
-        "behavior": "Store current-page roster in session; remember grading tab"
-      },
-      {
-        "name": "SELECT_ROSTER_STUDENT",
-        "request": { "type": "SELECT_ROSTER_STUDENT", "userid": "string" },
-        "response": { "ok": "boolean", "error?": "string" },
-        "behavior": "Forward to grading tab; content publishes that student's SUBMISSION_LIST and may prefetch"
-      },
-      {
-        "name": "SAVE_QUICK_GRADE",
-        "request": {
-          "type": "SAVE_QUICK_GRADE",
-          "userid": "string",
-          "grade": "string"
-        },
-        "response": { "ok": "boolean", "error?": "string" },
-        "behavior": "Forward to grading tab; set quickgrade_<userid> and click Moodle quickgrading Save (page will navigate/reload)"
-      }
-    ],
+    "endpoints": [],
     "data": {
-      "RosterStudent": {
-        "userid": "string",
-        "name": "string",
-        "idnumber?": "string",
-        "profileImageUrl?": "string",
-        "grade?": "string",
-        "gradeMax?": "string",
-        "status?": "string",
-        "files": "SubmissionFile[]"
-      },
-      "session_key": "gradingRoster"
+      "PreviewKind": "add 'video' | 'audio'",
+      "VIDEO_EXT": ["mp4", "webm", "mov"],
+      "AUDIO_EXT": ["mp3", "wav", "m4a"]
     }
   },
   "ui": {
     "surfaces": [
-      "src/sidepanel/index.html roster + grade bar",
-      "src/sidepanel/main.ts selection/save",
-      "src/sidepanel/styles.css roster styles"
+      "src/preview/video.ts",
+      "src/preview/audio.ts",
+      "src/preview/dispatch.ts",
+      "src/lib/types.ts",
+      "src/lib/mime.ts",
+      "src/lib/fetchFile.ts",
+      "src/content/scoreLink.ts",
+      "src/sidepanel/main.ts",
+      "src/sidepanel/styles.css"
     ],
     "behavior": [
-      "Roster list above file strip when gradingRoster present",
-      "Active row highlights selected userid",
-      "Header shows avatar + name + idnumber/userid",
-      "Grade input + Save beside notes; Save sends SAVE_QUICK_GRADE",
-      "Prev/Next move within roster when roster mode is active"
+      "Native HTML5 video/audio from local blob URLs",
+      "Clearer unsupported messaging for .doc/.ppt"
     ]
   },
   "tests": {
     "must_pass": [
-      "isGradingTablePage detects action=grading",
-      "scrapeGradingTableRows extracts userid/name/idnumber/image/grade/files",
-      "applyQuickGrade sets input value and finds save control",
-      "npm test",
-      "npm run build"
+      "detectPreviewKind for mp4/webm/mov/mp3/wav/m4a",
+      "detectPreviewKind .doc still unsupported",
+      "exhaustive switches compile",
+      "npm test green"
     ],
     "command": "npm test"
   },
   "out_of_scope": [
-    "Crawling pagination beyond the current table page",
-    "Writing feedback comments from the extension",
-    "Moodle webservice grade APIs",
-    "Advanced grading / rubrics"
+    "Legacy binary .doc/.ppt visual rendering",
+    "SVG sanitized preview",
+    "ODT/ODP/HEIC",
+    "Git commit"
   ],
-  "done_when": "testing specialist ran npm test and it passed; build green; code-reviewer + verifier signed off",
+  "done_when": "testing specialist ran npm test and it passed; delivery filled",
   "delivery": {
     "status": "complete",
-    "specialists_run": ["code-reviewer", "ecc-typescript-reviewer", "testing"],
+    "specialists_run": ["frontend", "testing", "ecc-typescript-reviewer"],
     "tests": {
-      "command": "npm test && npm run build",
+      "command": "npm test",
       "result": "PASS",
-      "notes": "131 tests; review fixes: no-flash clear, roster seq, row-scoped Preview, grade validation, save selector tighten, selectedUserid sanitize"
+      "notes": "149 tests passed; build passed; TypeScript review APPROVE"
     },
     "files_changed": [
-      "src/content/gradingTable.ts",
-      "src/content/gradingTable.test.ts",
-      "src/content/grading.ts",
-      "src/background.ts",
+      "feature-contract.json",
+      "AGENTS.md",
       "src/lib/types.ts",
-      "src/sidepanel/index.html",
+      "src/lib/mime.ts",
+      "src/lib/mime.test.ts",
+      "src/lib/fetchFile.ts",
+      "src/preview/video.ts",
+      "src/preview/audio.ts",
+      "src/preview/dispatch.ts",
+      "src/content/scoreLink.ts",
       "src/sidepanel/main.ts",
       "src/sidepanel/styles.css",
-      "feature-contract.json"
+      "src/options/index.html",
+      "README.md"
     ]
   }
 }

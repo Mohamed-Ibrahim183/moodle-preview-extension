@@ -119,7 +119,9 @@ async function main(): Promise<void> {
         void (async () => {
           try {
             await stashResumeRosterUserid(message.userid)
-            sendResponse(saveQuickGrade(document, message.userid, message.grade))
+            sendResponse(
+              saveQuickGrade(document, message.userid, message.grade, message.comment),
+            )
           } catch (error: unknown) {
             const text = error instanceof Error ? error.message : 'Save failed'
             sendResponse({ ok: false, error: text })
