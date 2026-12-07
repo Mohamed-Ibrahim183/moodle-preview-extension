@@ -99,6 +99,7 @@ label {
 input[type='url'],
 input[type='text'],
 input[type='number'],
+textarea,
 select {
   width: 100%;
   padding: 0.65rem 0.75rem;
@@ -107,6 +108,11 @@ select {
   font: inherit;
   background: var(--surface);
   color: var(--ink);
+}
+
+textarea {
+  resize: vertical;
+  min-height: 5.5rem;
 }
 
 .msp-profiles {
@@ -129,14 +135,36 @@ select {
   background: color-mix(in srgb, var(--accent) 10%, var(--surface));
 }
 
+.msp-profile-row.is-selectable {
+  cursor: pointer;
+}
+
+.msp-profile-row.is-selectable:hover {
+  background: color-mix(in srgb, var(--accent) 6%, var(--surface));
+}
+
 .msp-profile-actions {
   display: flex;
   gap: 0.35rem;
+  align-items: center;
 }
 
 .msp-profile-actions button {
   padding: 0.35rem 0.55rem;
   font-size: 0.8rem;
+}
+
+.msp-profile-main {
+  min-width: 0;
+}
+
+.msp-profile-main strong,
+.msp-profile-main .msp-help {
+  display: block;
+}
+
+.msp-profile-main .msp-help {
+  margin-top: 0.12rem;
 }
 
 .msp-profile-form {
@@ -170,6 +198,12 @@ select {
   margin-top: 0.35rem;
 }
 
+.msp-actions-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
 button {
   border: 0;
   border-radius: 8px;
@@ -183,6 +217,12 @@ button {
 
 [data-theme='dark'] button[type='submit'] {
   color: #0f1720;
+}
+
+.msp-button-secondary {
+  background: transparent;
+  color: var(--accent);
+  border: 1px solid var(--accent);
 }
 
 button:hover {

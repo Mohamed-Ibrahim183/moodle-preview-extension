@@ -6,10 +6,13 @@ import {
   claimMemoryPreview,
   claimOrStatus,
   ensurePreviewFetch,
+  getCacheStatus,
   getInflightProgress,
   getMemoryPreview,
   makeCacheKey,
   pendingDedupeKey,
+  peekMemoryPreview,
+  peekMemoryReady,
   putMemoryPreview,
   resolvePendingCacheKey,
   setInflightProgress,
@@ -47,13 +50,50 @@ describe('previewCache', () => {
     )
   })
 
-  it('keeps only the eight most recent memory entries', () => {
-    for (const key of ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i']) {
+  it('keeps only the twenty-four most recent memory entries', () => {
+    for (const key of 'abcdefghijklmnopqrstuvwxyz') {
       putMemoryPreview(key, fakePreview(key, key))
     }
-    expect(_memorySizeForTests()).toBe(8)
+    expect(_memorySizeForTests()).toBe(24)
     expect(getMemoryPreview('a')).toBeUndefined()
-    expect(getMemoryPreview('i')?.filename).toBe('i.bin')
+    expect(getMemoryPreview('c')?.filename).toBe('c.bin')
+    expect(getMemoryPreview('z')?.filename).toBe('z.bin')
+  })
+
+  it('peek helpers do not bump LRU order', () => {
+    for (const key of 'abcdefghijklmnopqrstuvwx') {
+      putMemoryPreview(key, fakePreview(key, key))
+    }
+
+    expect(peekMemoryPreview('a')?.filename).toBe('a.bin')
+    expect(peekMemoryReady('a')).toBe(true)
+
+    putMemoryPreview('y', fakePreview('y', 'y'))
+    expect(getMemoryPreview('a')).toBeUndefined()
+    expect(getMemoryPreview('b')?.filename).toBe('b.bin')
+  })
+
+  it('getCacheStatus classifies ready and pending without touching misses', async () => {
+    const readyKey = 'https://moodle/ready-status.pdf'
+    const pendingKey = 'https://moodle/pending-status.pdf'
+    const missKey = 'https://moodle/miss-status.pdf'
+
+    putMemoryPreview(readyKey, fakePreview(readyKey, 'ready-status'))
+
+    let resolveFetch!: (preview: MemoryPreview) => void
+    const hang = ensurePreviewFetch(pendingKey, () => {
+      return new Promise<MemoryPreview>((resolve) => {
+        resolveFetch = resolve
+      })
+    })
+
+    expect(getCacheStatus([readyKey, pendingKey, missKey, readyKey])).toEqual({
+      ready: [readyKey],
+      pending: [pendingKey],
+    })
+
+    resolveFetch(fakePreview(pendingKey, 'pending-status'))
+    await hang
   })
 
   it('reuses cached bytes instead of starting another fetch', async () => {

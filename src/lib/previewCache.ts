@@ -25,7 +25,12 @@ export type ClaimOrStatusResult =
   | { state: 'pending'; progress: FetchProgress }
   | { state: 'miss' }
 
-const MAX_MEMORY_ENTRIES = 8
+export interface CacheStatus {
+  ready: string[]
+  pending: string[]
+}
+
+const MAX_MEMORY_ENTRIES = 24
 const DEFAULT_INFLIGHT_PROGRESS: FetchProgress = {
   loaded: 0,
   total: null,
@@ -60,13 +65,22 @@ export function putMemoryPreview(cacheKey: string, preview: MemoryPreview): void
   trimMemory()
 }
 
+export function peekMemoryPreview(cacheKey: string): MemoryPreview | undefined {
+  return memory.get(cacheKey)
+}
+
 export function getMemoryPreview(cacheKey: string): MemoryPreview | undefined {
-  const mem = memory.get(cacheKey)
+  const mem = peekMemoryPreview(cacheKey)
   if (!mem) return undefined
   // Refresh LRU position (Map insertion order).
   memory.delete(cacheKey)
   memory.set(cacheKey, mem)
   return mem
+}
+
+export function peekMemoryReady(cacheKey: string): boolean {
+  const mem = peekMemoryPreview(cacheKey)
+  return Boolean(mem && mem.bytes.byteLength === mem.byteLength)
 }
 
 export function setInflightProgress(cacheKey: string, progress: FetchProgress): void {
@@ -141,7 +155,7 @@ export function claimMemoryPreview(cacheKey: string): ClaimablePreview | undefin
  * Never awaits an in-flight download.
  */
 export function claimOrStatus(cacheKey: string): ClaimOrStatusResult {
-  const mem = getMemoryPreview(cacheKey)
+  const mem = peekMemoryPreview(cacheKey)
   if (mem && mem.bytes.byteLength === mem.byteLength) {
     return { state: 'ready', preview: toClaimable(mem) }
   }
@@ -154,6 +168,28 @@ export function claimOrStatus(cacheKey: string): ClaimOrStatusResult {
   }
 
   return { state: 'miss' }
+}
+
+export function getCacheStatus(cacheKeys: string[]): CacheStatus {
+  const ready: string[] = []
+  const pending: string[] = []
+  const seen = new Set<string>()
+
+  for (const cacheKey of cacheKeys) {
+    if (!cacheKey || seen.has(cacheKey)) continue
+    seen.add(cacheKey)
+
+    if (peekMemoryReady(cacheKey)) {
+      ready.push(cacheKey)
+      continue
+    }
+
+    if (inflight.has(cacheKey)) {
+      pending.push(cacheKey)
+    }
+  }
+
+  return { ready, pending }
 }
 
 export function claimableToMemory(claimable: ClaimablePreview): MemoryPreview {

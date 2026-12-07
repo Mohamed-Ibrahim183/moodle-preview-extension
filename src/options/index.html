@@ -98,6 +98,33 @@
       </section>
 
       <section class="msp-card">
+        <h2>Grade presets</h2>
+        <p class="msp-help">
+          Save reusable percent-of-max grades and optional feedback comments. Applying a preset in
+          the side panel fills the grade, saves, and advances to the next student.
+        </p>
+        <div id="presetsList" class="msp-profiles"></div>
+        <form id="presetForm" class="msp-profile-form">
+          <label for="presetName">Preset name</label>
+          <input id="presetName" name="presetName" type="text" placeholder="AI Generated" autocomplete="off" required />
+          <label for="presetPercent">Percent of max grade</label>
+          <input id="presetPercent" name="presetPercent" type="number" min="0" max="100" step="0.1" placeholder="0-100" required />
+          <label for="presetComment">Feedback comment</label>
+          <textarea
+            id="presetComment"
+            name="presetComment"
+            rows="3"
+            placeholder="Optional feedback comment saved with this preset"
+          ></textarea>
+          <div class="msp-actions msp-actions-row">
+            <button type="submit" id="savePresetBtn">Add preset</button>
+            <button type="button" class="msp-button-secondary" id="clearPresetBtn">Clear</button>
+          </div>
+        </form>
+        <p id="presetStatus" class="msp-status" role="status" aria-live="polite"></p>
+      </section>
+
+      <section class="msp-card">
         <h2>Assignment Auto Preview preference</h2>
         <p class="msp-help">
           Optional override for the current grading assignment (<code>cmid</code> from the Moodle URL).

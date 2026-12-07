@@ -9,6 +9,7 @@ describe('normalizeSettings', () => {
     expect(settings.prefetchWindow).toBe(5)
     expect(settings.dualPane).toBe(false)
     expect(settings.pdfMaxPages).toBe(40)
+    expect(settings.presets).toEqual([])
     expect(settings.assignmentPrefs).toEqual({})
   })
 
@@ -20,5 +21,33 @@ describe('normalizeSettings', () => {
   it('clamps prefetchWindow', () => {
     expect(normalizeSettings({ prefetchWindow: 99 }).prefetchWindow).toBe(20)
     expect(normalizeSettings({ prefetchWindow: 0 }).prefetchWindow).toBe(1)
+  })
+
+  it('normalizes presets', () => {
+    const settings = normalizeSettings({
+      presets: [
+        {
+          id: 'keep-me',
+          name: '  Great work  ',
+          percent: 105,
+          // Runtime garbage from storage — normalizePresets must coerce to ''.
+          comment: 123 as unknown as string,
+        },
+        { id: '', name: 'Needs work', percent: -5, comment: 'Retry' },
+        { id: 'drop-me', name: '   ', percent: 50, comment: 'Ignored' },
+      ],
+    })
+
+    expect(settings.presets).toHaveLength(2)
+    expect(settings.presets[0]).toEqual({
+      id: 'keep-me',
+      name: 'Great work',
+      percent: 100,
+      comment: '',
+    })
+    expect(settings.presets[1]?.name).toBe('Needs work')
+    expect(settings.presets[1]?.percent).toBe(0)
+    expect(settings.presets[1]?.comment).toBe('Retry')
+    expect(settings.presets[1]?.id).toMatch(/^preset_/)
   })
 })

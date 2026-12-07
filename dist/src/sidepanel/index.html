@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Moodle Submission Preview</title>
+    <script type="module" crossorigin src="/assets/rolldown-runtime-DUjHZjTj.js"></script>
+    <script type="module" crossorigin src="/assets/modulepreload-polyfill-P2Xu9kJm.js"></script>
+    <script type="module" crossorigin src="/assets/mime-B8uxZHr3.js"></script>
+    <script type="module" crossorigin src="/assets/gradingTable-CMBNZ3bt.js"></script>
+    <script type="module" crossorigin src="/assets/host-C3FY58TY.js"></script>
+    <script type="module" crossorigin src="/assets/previewCache-Dba1lsvZ.js"></script>
+    <script type="module" crossorigin src="/assets/settings-5TCl0izD.js"></script>
+    <script type="module" crossorigin src="/assets/sidepanel-CTH0_onV.js"></script>
+    <link rel="stylesheet" crossorigin href="/assets/sidepanel-BBgxg9hB.css">
+  </head>
+  <body>
+    <header class="msp-header">
+      <div class="msp-brand">
+        <img class="msp-logo" src="/icons/icon48.png" alt="" width="28" height="28" />
+        <div class="msp-brand-text">
+          <h1>Submission Preview</h1>
+          <div class="msp-student-header" id="studentHeader">
+            <img class="msp-student-avatar" id="studentAvatar" alt="" hidden width="36" height="36" />
+            <div class="msp-student-header-text">
+              <p class="msp-student-line is-empty" id="studentLine">No student selected</p>
+              <p class="msp-student-ids is-empty" id="studentIds" hidden></p>
+            </div>
+          </div>
+          <p class="msp-muted" id="statusLine">Waiting for a file…</p>
+        </div>
+      </div>
+      <div class="msp-header-actions">
+        <button
+          type="button"
+          class="msp-icon-btn"
+          id="prevStudent"
+          title="Previous student (Alt+←)"
+          aria-label="Previous student"
+        >
+          Prev
+        </button>
+        <button
+          type="button"
+          class="msp-icon-btn"
+          id="nextStudent"
+          title="Next student (Alt+→)"
+          aria-label="Next student"
+        >
+          Next
+        </button>
+        <button
+          type="button"
+          class="msp-icon-btn"
+          id="autoPreviewToggle"
+          title="Automatically preview the main file when you open a student"
+          aria-pressed="false"
+        >
+          Auto Preview
+        </button>
+        <button type="button" class="msp-icon-btn" id="themeToggle" title="Toggle theme">Dark</button>
+        <button type="button" class="msp-icon-btn" id="splitToggle" title="Split pane for a second file" aria-pressed="false">
+          Split
+        </button>
+        <div class="msp-mode-toggle" role="group" aria-label="Grading mode">
+          <button
+            type="button"
+            class="msp-icon-btn is-active"
+            id="modeOneByOne"
+            title="Save each grade to Moodle immediately"
+            aria-pressed="true"
+          >
+            One by one
+          </button>
+          <button
+            type="button"
+            class="msp-icon-btn"
+            id="modeBulkLocal"
+            title="Save grades locally, then send many to Moodle at once"
+            aria-pressed="false"
+          >
+            Bulk local
+          </button>
+        </div>
+        <button type="button" class="msp-link-button" id="openOptionsHeader">Options</button>
+      </div>
+    </header>
+
+    <section id="setupBanner" class="msp-banner" hidden>
+      <p>
+        Set your Moodle site URL and grant access so Preview buttons appear on grading pages.
+      </p>
+      <button type="button" class="msp-button" id="openOptionsBanner">Open options</button>
+    </section>
+
+    <section id="rosterPanel" class="msp-roster" hidden>
+      <div class="msp-roster-label">Students on this page</div>
+      <div id="rosterList" class="msp-roster-list" role="listbox" aria-label="Students"></div>
+    </section>
+
+    <section id="gradePanel" class="msp-grade-panel" hidden>
+      <label class="msp-grade-label" for="gradeInput">Grade</label>
+      <div class="msp-grade-row">
+        <input
+          id="gradeInput"
+          class="msp-grade-input"
+          type="text"
+          inputmode="decimal"
+          autocomplete="off"
+          placeholder="—"
+          aria-describedby="gradeMaxLabel"
+        />
+        <span class="msp-grade-max" id="gradeMaxLabel"></span>
+        <button
+          type="button"
+          class="msp-button msp-button-secondary"
+          id="fullMarkNextBtn"
+          title="Set full mark, save, and go to the next student"
+        >
+          Full + Next
+        </button>
+        <button type="button" class="msp-button" id="saveGradeBtn">Save to Moodle</button>
+        <button type="button" class="msp-button msp-button-secondary" id="sendBulkBtn" hidden>
+          Send 0 to Moodle
+        </button>
+      </div>
+      <div id="gradePresets" class="msp-grade-presets" hidden>
+        <div class="msp-grade-presets-label">Presets</div>
+        <div id="gradePresetsList" class="msp-grade-presets-list" role="list" aria-label="Grade presets"></div>
+      </div>
+      <p class="msp-muted msp-grade-hint" id="gradeHint">
+        Writes grade and feedback comment to Moodle quick grading, then clicks Save.
+      </p>
+    </section>
+
+    <section id="fileStrip" class="msp-file-strip" hidden>
+      <div class="msp-file-strip-label">Submission files</div>
+      <div id="fileStripList" class="msp-file-strip-list" role="listbox" aria-label="Submission files"></div>
+    </section>
+
+    <section id="meta" class="msp-meta" hidden>
+      <div class="msp-meta-top">
+        <div>
+          <div id="fileName" class="msp-filename"></div>
+          <div id="fileKind" class="msp-muted"></div>
+        </div>
+        <div class="msp-toolbar" id="toolbar" hidden>
+          <button type="button" class="msp-icon-btn" id="zoomOut" title="Zoom out (−)">−</button>
+          <button type="button" class="msp-icon-btn" id="zoomIn" title="Zoom in (+)">+</button>
+          <button type="button" class="msp-icon-btn" id="zoomFit" title="Fit width">Fit</button>
+          <button type="button" class="msp-icon-btn" id="fullscreenBtn" title="Fullscreen (F)">Full</button>
+          <button type="button" class="msp-icon-btn" id="openOriginal" title="Open Moodle file">Open</button>
+        </div>
+      </div>
+    </section>
+
+    <div id="previewPanes" class="msp-preview-panes">
+      <main id="previewRoot" class="msp-preview-root" aria-live="polite">
+        <p class="msp-empty">
+          Click <strong>Preview</strong> next to a student submission on a Moodle grading page, or enable
+          <strong>Auto Preview</strong> in Options.
+          Files stay in your Moodle session and render locally.
+        </p>
+      </main>
+      <main id="previewRootSecondary" class="msp-preview-root msp-preview-root-secondary" hidden aria-live="polite">
+        <p class="msp-empty">Select another file from the strip for the second pane.</p>
+      </main>
+    </div>
+
+    <section id="notesPanel" class="msp-notes-panel" hidden>
+      <div class="msp-notes-header">
+        <strong>Feedback comment</strong>
+        <span class="msp-muted" id="notesHint">Saved to Moodle on Save</span>
+      </div>
+      <textarea
+        id="scratchNotes"
+        class="msp-notes-input"
+        rows="3"
+        placeholder="Feedback comment for this student…"
+      ></textarea>
+    </section>
+
+  </body>
+</html>

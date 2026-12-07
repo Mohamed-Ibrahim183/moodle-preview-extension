@@ -1,0 +1,71 @@
+{
+  "manifest_version": 3,
+  "name": "Moodle Submission Preview",
+  "description": "Preview Moodle assignment submissions (images, PDF, Word, Excel, ZIP/RAR, CSV, text) in a side panel while grading—no manual download.",
+  "version": "1.3.1",
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self';"
+  },
+  "action": {
+    "default_title": "Moodle Submission Preview",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "background": {
+    "service_worker": "service-worker-loader.js",
+    "type": "module"
+  },
+  "side_panel": {
+    "default_path": "src/sidepanel/index.html"
+  },
+  "options_ui": {
+    "page": "src/options/index.html",
+    "open_in_tab": true
+  },
+  "permissions": [
+    "sidePanel",
+    "storage"
+  ],
+  "optional_host_permissions": [
+    "http://*/*",
+    "https://*/*"
+  ],
+  "content_scripts": [
+    {
+      "js": [
+        "assets/grading.ts-loader-cpRzJRhO.js"
+      ],
+      "matches": [
+        "http://*/*",
+        "https://*/*"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "matches": [
+        "http://*/*",
+        "https://*/*"
+      ],
+      "resources": [
+        "assets/host-C3FY58TY.js",
+        "assets/gradingTable-CMBNZ3bt.js",
+        "assets/settings-5TCl0izD.js",
+        "assets/mime-B8uxZHr3.js",
+        "assets/grading.ts-Bs3a5T1N.js"
+      ],
+      "use_dynamic_url": false
+    }
+  ]
+}

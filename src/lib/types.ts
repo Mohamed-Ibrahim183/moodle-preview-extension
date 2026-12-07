@@ -40,6 +40,13 @@ export interface AssignmentPref {
 
 export type GradingMode = 'oneByOne' | 'bulkLocal'
 
+export interface GradePreset {
+  id: string
+  name: string
+  percent: number
+  comment: string
+}
+
 /** Locally staged grade awaiting a bulk Moodle Send. */
 export interface PendingGrade {
   grade: string
@@ -55,6 +62,7 @@ export interface UserSettings {
   prefetchWindow: number
   pdfMaxPages: number
   dualPane: boolean
+  presets: GradePreset[]
   assignmentPrefs: Record<string, AssignmentPref>
 }
 
@@ -154,6 +162,12 @@ export const MAX_PREVIEW_BYTES = 25 * 1024 * 1024
 export const DEFAULT_PDF_MAX_PAGES = 40
 export const MAX_PDF_MAX_PAGES = 150
 
+export interface CacheStatusChangedMessage {
+  type: 'CACHE_STATUS_CHANGED'
+  ready: string[]
+  pending: string[]
+}
+
 export type ExtensionMessage =
   | {
       type: 'PREVIEW_FILE'
@@ -178,6 +192,7 @@ export type ExtensionMessage =
   | { type: 'OPEN_SIDE_PANEL' }
   | { type: 'HOST_CONFIG_UPDATED' }
   | { type: 'GET_HOST_CONFIG' }
+  | { type: 'GET_CACHE_STATUS'; cacheKeys: string[] }
   | { type: 'CLAIM_PREVIEW'; cacheKey: string }
   | { type: 'PING' }
   | { type: 'OPEN_URL_IN_GRADING_TAB'; url: string }
@@ -204,18 +219,24 @@ export type ExtensionMessage =
       resumeUserid?: string
     }
 
+type ExtensionOkResponse = {
+  ok: true
+  hostConfig?: HostConfig
+  preview?: ClaimablePreview
+  /** True when CLAIM_PREVIEW reports an in-flight download. */
+  pending?: true
+  progress?: FetchProgress
+  /** Ready cache keys for GET_CACHE_STATUS. */
+  ready?: string[]
+  /** In-flight cache keys for GET_CACHE_STATUS (not CLAIM_PREVIEW). */
+  pendingKeys?: string[]
+  /** Present for CHECK_URL_REACHABLE after a completed probe attempt. */
+  reachable?: boolean
+  status?: number
+  /** Soft note when ok:true but probe could not confirm reachability. */
+  error?: string
+}
+
 export type ExtensionResponse =
-  | {
-      ok: true
-      hostConfig?: HostConfig
-      preview?: ClaimablePreview
-      /** True when a download is in-flight but bytes are not ready yet. */
-      pending?: true
-      progress?: FetchProgress
-      /** Present for CHECK_URL_REACHABLE after a completed probe attempt. */
-      reachable?: boolean
-      status?: number
-      /** Soft note when ok:true but probe could not confirm reachability. */
-      error?: string
-    }
+  | ExtensionOkResponse
   | { ok: false; error: string }

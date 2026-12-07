@@ -1,67 +1,65 @@
 {
   "schema_version": "1.1",
-  "id": "fix-select-stuck-loading",
+  "id": "grade-comment-presets",
   "source": "standalone",
   "depends_on": [],
-  "risk": "medium",
-  "affected_layers": ["api", "ui", "tests"],
+  "risk": "low",
+  "affected_layers": ["api", "ui"],
   "acceptance_criteria": [
-    "After Save locally / Next / roster click, preview never stays on Loading this student's submission",
-    "Students with files: next student's submission downloads and previews",
-    "Students with no files: show No submission files for this student (not endless Loading)",
-    "Stale pendingPreview / submissionList for a previous student must not apply after switch",
-    "SELECT_ROSTER_STUDENT must not deadlock on nested PREVIEW_FILE round-trip",
-    "npm test passes"
+    "Options has a Grade presets section to add/edit/remove named presets with percent-of-max (0–100) and optional feedback comment",
+    "Presets persist in chrome.storage.sync via UserSettings.presets",
+    "Side panel grade area lists presets; clicking one converts percent×student.gradeMax to an absolute grade string, fills grade + feedback comment, saves using the current grading mode, and advances to the next student (same advance semantics as Full + Next / Save locally)",
+    "If gradeMax is missing, applying a preset fails with a clear status message and does not save",
+    "Empty comment presets are allowed; name is required; percent is clamped 0–100; whitespace-only comments normalize to empty"
   ],
-  "feature": "Fix bulk-local / roster student switch stuck on Loading without downloading next submission",
+  "requirement_ids": [],
+  "project_constraints_ref": "",
+  "feature": "Named grade/comment presets stored as percent of max; apply fills, saves, and advances to next student.",
   "stack_detected": {
     "language": "TypeScript",
-    "ui": "Vanilla DOM side panel",
-    "api": "chrome.runtime messaging + content-script DOM",
+    "ui": "Chrome extension Options + side panel (vanilla DOM)",
+    "api": "chrome.storage.sync UserSettings",
     "test_command": "npm test"
   },
   "api": {
-    "endpoints": [
-      {
-        "name": "SELECT_ROSTER_STUDENT",
-        "request": { "type": "SELECT_ROSTER_STUDENT", "userid": "string" },
-        "response": { "ok": "boolean", "error?": "string" },
-        "notes": "Content returns promptly; publish/preview continues async. Empty-file publishes clear matching pendingPreview."
-      }
-    ],
+    "endpoints": [],
     "data": {
-      "helpers": ["shouldApplyForSelectedStudent(current, payload)"]
+      "GradePreset": "{ id: string, name: string, percent: number, comment: string }",
+      "UserSettings.presets": "GradePreset[] (default [])",
+      "gradeFromPercent": "percent of max → absolute grade string"
     }
   },
   "ui": {
-    "surfaces": ["side panel preview host", "roster select / Save locally advance"],
-    "behavior": [
-      "Switch clears to Loading briefly then resolves to preview or No submission files",
-      "Wrong-student pending must not paint previous file after switch",
-      "Overlapping selects use rosterSelectGeneration so stale fallbacks cannot wipe the newer student"
-    ]
+    "surfaces": ["options Grade presets card", "sidepanel #gradePresets"],
+    "behavior": ["CRUD in Options", "apply = fill + save + next"]
   },
   "tests": {
-    "must_pass": ["npm test green", "helper unit tests for apply guards"],
+    "must_pass": ["normalizeSettings presets", "gradeFromPercent", "npm test"],
     "command": "npm test"
   },
-  "out_of_scope": ["webservice", "git commit", "Moodle online-text scraping"],
-  "done_when": "npm test PASS and delivery filled",
+  "out_of_scope": ["Absolute-grade presets", "Apply without save"],
+  "done_when": "testing specialist ran test_command and it passed",
   "delivery": {
     "status": "complete",
-    "specialists_run": ["ecc-typescript-reviewer"],
+    "specialists_run": ["backend", "frontend", "testing", "ecc-typescript-reviewer"],
     "tests": {
       "command": "npm test",
       "result": "PASS",
-      "notes": "163 tests passed; build passed; review HIGH fixed with rosterSelectGeneration"
+      "notes": "170+ tests; build green after whitespace-comment fix"
     },
     "files_changed": [
       "feature-contract.json",
-      "src/lib/previewStudentGuard.ts",
-      "src/lib/previewStudentGuard.test.ts",
+      "src/lib/types.ts",
+      "src/lib/settings.ts",
+      "src/lib/settings.test.ts",
+      "src/lib/gradePresets.ts",
+      "src/lib/gradePresets.test.ts",
+      "src/options/index.html",
+      "src/options/main.ts",
+      "src/options/styles.css",
+      "src/sidepanel/index.html",
       "src/sidepanel/main.ts",
-      "src/content/grading.ts",
-      "src/background.ts"
+      "src/sidepanel/styles.css"
     ]
   }
 }

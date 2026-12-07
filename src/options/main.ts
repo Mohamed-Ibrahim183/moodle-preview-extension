@@ -1,3 +1,4 @@
+import { createPresetId, normalizePresets } from '../lib/gradePresets'
 import {
   createProfileId,
   ensureHostPermission,
@@ -8,6 +9,7 @@ import {
 import { applyTheme, getSettings, saveSettings } from '../lib/settings'
 import type {
   ExtensionMessage,
+  GradePreset,
   HostProfile,
   PreviewKind,
   ThemePreference,
@@ -18,6 +20,14 @@ const profileForm = document.getElementById('profileForm') as HTMLFormElement
 const profileName = document.getElementById('profileName') as HTMLInputElement
 const input = document.getElementById('moodleOrigin') as HTMLInputElement
 const status = document.getElementById('formStatus') as HTMLParagraphElement
+const presetsList = document.getElementById('presetsList') as HTMLElement
+const presetForm = document.getElementById('presetForm') as HTMLFormElement
+const presetName = document.getElementById('presetName') as HTMLInputElement
+const presetPercent = document.getElementById('presetPercent') as HTMLInputElement
+const presetComment = document.getElementById('presetComment') as HTMLTextAreaElement
+const savePresetBtn = document.getElementById('savePresetBtn') as HTMLButtonElement
+const clearPresetBtn = document.getElementById('clearPresetBtn') as HTMLButtonElement
+const presetStatus = document.getElementById('presetStatus') as HTMLParagraphElement
 const autoPreview = document.getElementById('autoPreview') as HTMLInputElement
 const prefetch = document.getElementById('prefetch') as HTMLInputElement
 const prefetchWindow = document.getElementById('prefetchWindow') as HTMLInputElement
@@ -31,6 +41,8 @@ const saveAssignPref = document.getElementById('saveAssignPref') as HTMLButtonEl
 
 let profiles: HostProfile[] = []
 let activeProfileId = ''
+let presets: GradePreset[] = []
+let editingPresetId = ''
 
 async function boot(): Promise<void> {
   const [config, settings] = await Promise.all([getHostConfig(), getSettings()])
@@ -41,6 +53,8 @@ async function boot(): Promise<void> {
   dualPane.checked = settings.dualPane
   pdfMaxPages.value = String(settings.pdfMaxPages)
   themeSelect.value = settings.theme
+  presets = settings.presets
+  renderPresets()
 
   if (config) {
     profiles = config.profiles ?? []
@@ -107,6 +121,16 @@ profileForm.addEventListener('submit', (event) => {
   void saveProfile()
 })
 
+presetForm.addEventListener('submit', (event) => {
+  event.preventDefault()
+  void savePreset()
+})
+
+clearPresetBtn.addEventListener('click', () => {
+  clearPresetForm()
+  setPresetStatus('Preset form cleared.', '')
+})
+
 async function saveProfile(): Promise<void> {
   setStatus('Saving…', '')
   try {
@@ -148,6 +172,158 @@ async function saveProfile(): Promise<void> {
     const text = error instanceof Error ? error.message : 'Could not save settings'
     setStatus(text, 'bad')
   }
+}
+
+function renderPresets(): void {
+  presetsList.replaceChildren()
+  updatePresetFormUi()
+  if (presets.length === 0) {
+    const empty = document.createElement('p')
+    empty.className = 'msp-help'
+    empty.textContent = 'No grade presets yet.'
+    presetsList.appendChild(empty)
+    return
+  }
+
+  for (const preset of presets) {
+    const row = document.createElement('div')
+    row.className = 'msp-profile-row is-selectable'
+    if (preset.id === editingPresetId) row.classList.add('is-active')
+    row.tabIndex = 0
+    row.setAttribute('role', 'button')
+    row.setAttribute('aria-pressed', preset.id === editingPresetId ? 'true' : 'false')
+    row.addEventListener('click', (event) => {
+      if (event.target instanceof HTMLElement && event.target.closest('button')) return
+      togglePresetSelection(preset.id)
+    })
+    row.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter' && event.key !== ' ') return
+      event.preventDefault()
+      togglePresetSelection(preset.id)
+    })
+
+    const main = document.createElement('div')
+    main.className = 'msp-profile-main'
+    main.innerHTML =
+      `<strong>${escapeHtml(preset.name)}</strong>` +
+      `<div class="msp-help">${escapeHtml(formatPresetSummary(preset))}</div>` +
+      `<div class="msp-help">${escapeHtml(formatPresetCommentPreview(preset.comment))}</div>`
+
+    const actions = document.createElement('div')
+    actions.className = 'msp-profile-actions'
+
+    const remove = document.createElement('button')
+    remove.type = 'button'
+    remove.textContent = 'Remove'
+    remove.addEventListener('click', (event) => {
+      event.stopPropagation()
+      void removePreset(preset.id)
+    })
+
+    actions.appendChild(remove)
+    row.append(main, actions)
+    presetsList.appendChild(row)
+  }
+}
+
+function togglePresetSelection(presetId: string): void {
+  if (editingPresetId === presetId) {
+    clearPresetForm()
+    return
+  }
+
+  const preset = presets.find((item) => item.id === presetId)
+  if (!preset) return
+  editingPresetId = preset.id
+  presetName.value = preset.name
+  presetPercent.value = String(preset.percent)
+  presetComment.value = preset.comment
+  renderPresets()
+}
+
+async function savePreset(): Promise<void> {
+  const name = presetName.value.trim()
+  const percent = Number(presetPercent.value)
+  const comment = presetComment.value
+  const wasEditing = Boolean(editingPresetId)
+
+  if (!name) {
+    setPresetStatus('Enter a preset name.', 'bad')
+    presetName.focus()
+    return
+  }
+
+  if (!Number.isFinite(percent)) {
+    setPresetStatus('Enter a percent from 0 to 100.', 'bad')
+    presetPercent.focus()
+    return
+  }
+
+  const presetId = editingPresetId || createPresetId()
+  const rawPresets = editingPresetId
+    ? presets.map((preset) =>
+        preset.id === editingPresetId
+          ? {
+              id: presetId,
+              name,
+              percent,
+              comment,
+            }
+          : preset,
+      )
+    : [
+        ...presets,
+        {
+          id: presetId,
+          name,
+          percent,
+          comment,
+        },
+      ]
+
+  const nextSettings = await saveSettings({ presets: normalizePresets(rawPresets) })
+  presets = nextSettings.presets
+  const savedPreset = presets.find((preset) => preset.id === presetId)
+  editingPresetId = savedPreset?.id ?? ''
+  if (savedPreset) {
+    presetName.value = savedPreset.name
+    presetPercent.value = String(savedPreset.percent)
+    presetComment.value = savedPreset.comment
+  }
+  renderPresets()
+  setPresetStatus(wasEditing ? 'Preset updated.' : 'Preset added.', 'ok')
+}
+
+async function removePreset(presetId: string): Promise<void> {
+  const nextSettings = await saveSettings({
+    presets: normalizePresets(presets.filter((preset) => preset.id !== presetId)),
+  })
+  presets = nextSettings.presets
+  if (editingPresetId === presetId) {
+    clearPresetForm()
+  } else {
+    renderPresets()
+  }
+  setPresetStatus('Preset removed.', 'ok')
+}
+
+function clearPresetForm(): void {
+  editingPresetId = ''
+  presetForm.reset()
+  renderPresets()
+}
+
+function updatePresetFormUi(): void {
+  savePresetBtn.textContent = editingPresetId ? 'Update preset' : 'Add preset'
+}
+
+function formatPresetSummary(preset: GradePreset): string {
+  return `${preset.percent}% of max grade`
+}
+
+function formatPresetCommentPreview(comment: string): string {
+  const condensed = comment.replace(/\s+/g, ' ').trim()
+  return condensed ? condensed : 'No feedback comment'
 }
 
 function renderProfiles(): void {
@@ -250,6 +426,12 @@ function setStatus(text: string, kind: 'ok' | 'bad' | ''): void {
   status.textContent = text
   status.classList.remove('ok', 'bad')
   if (kind) status.classList.add(kind)
+}
+
+function setPresetStatus(text: string, kind: 'ok' | 'bad' | ''): void {
+  presetStatus.textContent = text
+  presetStatus.classList.remove('ok', 'bad')
+  if (kind) presetStatus.classList.add(kind)
 }
 
 function escapeHtml(value: string): string {

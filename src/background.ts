@@ -6,12 +6,15 @@ import {
   claimOrStatus,
   clearLegacyPreviewByteStorage,
   ensurePreviewFetch,
+  getCacheStatus,
   makeCacheKey,
   setInflightProgress,
 } from './lib/previewCache'
 import { assertAllowedSubmissionUrl } from './lib/validateUrl'
 import {
+  MAX_PREFETCH_WINDOW,
   STORAGE_KEYS,
+  type CacheStatusChangedMessage,
   type ExtensionMessage,
   type ExtensionResponse,
   type GradingRosterState,
@@ -22,10 +25,12 @@ import {
 } from './lib/types'
 
 const LINK_CHECK_TIMEOUT_MS = 5000
+const MAX_TRACKED_CACHE_KEYS = MAX_PREFETCH_WINDOW + 8
 
 let lastStudentKey: string | undefined
 let lastPreviewSeq = 0
 let lastGradingTabId: number | undefined
+const trackedCacheKeys = new Set<string>()
 
 chrome.runtime.onInstalled.addListener(() => {
   void chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true })
@@ -63,6 +68,10 @@ async function handleMessage(
       return { ok: true }
     case 'GET_HOST_CONFIG':
       return { ok: true, hostConfig: (await getHostConfig()) ?? undefined }
+    case 'GET_CACHE_STATUS': {
+      const status = getCacheStatus(message.cacheKeys)
+      return { ok: true, ready: status.ready, pendingKeys: status.pending }
+    }
     case 'HOST_CONFIG_UPDATED':
       return { ok: true }
     case 'OPEN_SIDE_PANEL': {
@@ -148,7 +157,7 @@ async function handleMessage(
       if (message.studentKey && lastStudentKey && message.studentKey !== lastStudentKey) {
         return { ok: true }
       }
-      const files = sanitizeFiles(message.files).slice(0, 4)
+      const files = sanitizeFiles(message.files).slice(0, MAX_PREFETCH_WINDOW + 3)
       for (const file of files) {
         try {
           await assertAllowedSubmissionUrl(file.url)
@@ -156,6 +165,8 @@ async function handleMessage(
             break
           }
           const cacheKey = makeCacheKey(file.url)
+          trackCacheKey(cacheKey)
+          // ensurePreviewFetch registers inflight synchronously — broadcast after start.
           void ensurePreviewFetch(
             cacheKey,
             (signal) =>
@@ -166,7 +177,12 @@ async function handleMessage(
                 signal,
               ),
             { abortOthers: false },
-          ).catch(() => undefined)
+          )
+            .finally(() => {
+              void broadcastCacheStatus([cacheKey])
+            })
+            .catch(() => undefined)
+          void broadcastCacheStatus([cacheKey])
         } catch {
           // skip invalid prefetch targets
         }
@@ -190,6 +206,7 @@ async function handleMessage(
 
       const updatedAt = Date.now()
       const cacheKey = makeCacheKey(message.file.url)
+      trackCacheKey(cacheKey)
       const file: SubmissionFile = {
         url: message.file.url,
         filename:
@@ -222,7 +239,12 @@ async function handleMessage(
             signal,
           ),
         { abortOthers },
-      ).catch(() => undefined)
+      )
+        .finally(() => {
+          void broadcastCacheStatus([cacheKey])
+        })
+        .catch(() => undefined)
+      void broadcastCacheStatus([cacheKey])
 
       if (seq !== lastPreviewSeq) {
         return { ok: true }
@@ -362,6 +384,33 @@ function finalizeReachability(result: FetchStatusResult): ExtensionResponse {
 function rememberGradingTab(sender: chrome.runtime.MessageSender): void {
   if (typeof sender.tab?.id === 'number') {
     lastGradingTabId = sender.tab.id
+  }
+}
+
+function trackCacheKey(cacheKey: string): void {
+  if (!cacheKey) return
+  trackedCacheKeys.delete(cacheKey)
+  trackedCacheKeys.add(cacheKey)
+  while (trackedCacheKeys.size > MAX_TRACKED_CACHE_KEYS) {
+    const oldest = trackedCacheKeys.values().next().value
+    if (oldest === undefined) break
+    trackedCacheKeys.delete(oldest)
+  }
+}
+
+async function broadcastCacheStatus(extraKeys: string[] = []): Promise<void> {
+  for (const cacheKey of extraKeys) {
+    trackCacheKey(cacheKey)
+  }
+  const cacheKeys = [...trackedCacheKeys]
+  const payload: CacheStatusChangedMessage = {
+    type: 'CACHE_STATUS_CHANGED',
+    ...getCacheStatus(cacheKeys),
+  }
+  try {
+    await chrome.runtime.sendMessage(payload)
+  } catch {
+    // No listener is normal when the side panel is closed.
   }
 }
 

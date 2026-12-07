@@ -6,6 +6,7 @@ import {
   type FetchedFile,
   type FetchProgress,
 } from '../lib/fetchFile'
+import { gradeFromPercent } from '../lib/gradePresets'
 import { getHostConfig } from '../lib/host'
 import { detectPreviewKind, extensionOf } from '../lib/mime'
 import { loadScratchNote, noteStorageKey, saveScratchNote } from '../lib/notes'
@@ -32,9 +33,11 @@ import {
 } from '../lib/reviewed'
 import { applyTheme, getSettings, rememberPreferredKind, saveSettings } from '../lib/settings'
 import {
+  type CacheStatusChangedMessage,
   STORAGE_KEYS,
   type ExtensionMessage,
   type ExtensionResponse,
+  type GradePreset,
   type GradingMode,
   type GradingRosterState,
   type PendingGrade,
@@ -61,6 +64,8 @@ const gradeMaxLabel = document.getElementById('gradeMaxLabel') as HTMLElement
 const saveGradeBtn = document.getElementById('saveGradeBtn') as HTMLButtonElement
 const fullMarkNextBtn = document.getElementById('fullMarkNextBtn') as HTMLButtonElement
 const sendBulkBtn = document.getElementById('sendBulkBtn') as HTMLButtonElement
+const gradePresetsEl = document.getElementById('gradePresets') as HTMLElement
+const gradePresetsList = document.getElementById('gradePresetsList') as HTMLElement
 const gradeHint = document.getElementById('gradeHint') as HTMLParagraphElement
 const notesHint = document.getElementById('notesHint') as HTMLElement
 const modeOneByOneBtn = document.getElementById('modeOneByOne') as HTMLButtonElement
@@ -113,8 +118,14 @@ let rosterSelectedUserid: string | undefined
 let savingGrade = false
 let sendingBulk = false
 let gradingMode: GradingMode = 'oneByOne'
+let gradePresets: GradePreset[] = []
 /** Pending grades for the current origin+cmid, keyed by userid. */
 let pendingByUserid = new Map<string, PendingGrade>()
+let rosterReadyPrimaryCacheKeys = new Set<string>()
+let rosterPendingPrimaryCacheKeys = new Set<string>()
+let rosterPrefetchPollTimer: number | undefined
+let rosterPrefetchPollIntervalMs = 0
+let rosterCacheStatusRequestToken = 0
 /** Bumps on every roster select so stale async SELECT completions cannot paint/clear the wrong student. */
 let rosterSelectGeneration = 0
 
@@ -223,6 +234,7 @@ async function boot(): Promise<void> {
   autoPreviewEnabled = settings.autoPreview
   dualPane = settings.dualPane
   pdfMaxPages = settings.pdfMaxPages
+  gradePresets = settings.presets
   applyTheme(themePref)
   updateThemeButton()
   updateAutoPreviewButton()
@@ -258,6 +270,7 @@ async function boot(): Promise<void> {
             autoPreview?: boolean
             dualPane?: boolean
             pdfMaxPages?: number
+            presets?: GradePreset[]
           }
         | undefined
       if (next?.theme) {
@@ -276,7 +289,20 @@ async function boot(): Promise<void> {
       if (typeof next?.pdfMaxPages === 'number') {
         pdfMaxPages = next.pdfMaxPages
       }
+      if (Array.isArray(next?.presets)) {
+        gradePresets = next.presets
+        renderGradePresets(selectedRosterStudent())
+      }
     }
+  })
+
+  chrome.runtime.onMessage.addListener((message: unknown) => {
+    if (!message || typeof message !== 'object') return
+    const payload = message as Partial<CacheStatusChangedMessage>
+    if (payload.type !== 'CACHE_STATUS_CHANGED') return
+    if (rosterStudents.length === 0) return
+    if (!Array.isArray(payload.ready) || !Array.isArray(payload.pending)) return
+    applyPrefetchStatusFromPayload(payload.ready, payload.pending)
   })
 
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
@@ -1028,6 +1054,7 @@ function updateGradingModeUi(): void {
       'Writes grade and feedback comment to Moodle quick grading, then clicks Save.'
     notesHint.textContent = 'Saved to Moodle on Save'
   }
+  renderGradePresets(selectedRosterStudent())
 }
 
 async function setGradingMode(mode: GradingMode): Promise<void> {
@@ -1063,6 +1090,7 @@ function hydrateSelectedFromPending(): void {
 function renderGradePanel(student: RosterStudent | undefined): void {
   if (!student || rosterStudents.length === 0) {
     gradePanel.hidden = true
+    renderGradePresets(undefined)
     return
   }
   gradePanel.hidden = false
@@ -1078,6 +1106,7 @@ function renderGradePanel(student: RosterStudent | undefined): void {
   const onPage = pendingOnCurrentRosterPage()
   sendBulkBtn.hidden = !bulk
   sendBulkBtn.disabled = savingGrade || sendingBulk || onPage === 0
+  renderGradePresets(student)
 }
 
 function normalizeFullMark(gradeMax: string | undefined): string | undefined {
@@ -1102,6 +1131,33 @@ function updateFullMarkNextButton(student?: RosterStudent): void {
     : 'Full mark unavailable (no max grade on this row)'
 }
 
+function renderGradePresets(student?: RosterStudent): void {
+  const current = student ?? selectedRosterStudent()
+  const canApply = !savingGrade && !sendingBulk && Boolean(normalizeFullMark(current?.gradeMax))
+  const visible = !gradePanel.hidden && gradePresets.length > 0
+  gradePresetsEl.hidden = !visible
+  if (!visible) {
+    gradePresetsList.replaceChildren()
+    return
+  }
+
+  gradePresetsList.replaceChildren()
+  for (const preset of gradePresets) {
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.className = 'msp-grade-preset-btn'
+    button.textContent = preset.name
+    button.disabled = !canApply
+    button.title = preset.comment
+      ? `${preset.percent}% · ${preset.comment}`
+      : `${preset.percent}%`
+    button.addEventListener('click', () => {
+      void applyGradePreset(preset)
+    })
+    gradePresetsList.appendChild(button)
+  }
+}
+
 async function loadGradingRoster(): Promise<void> {
   const result = await chrome.storage.session.get(STORAGE_KEYS.gradingRoster)
   const roster = result[STORAGE_KEYS.gradingRoster] as GradingRosterState | undefined
@@ -1110,6 +1166,8 @@ async function loadGradingRoster(): Promise<void> {
     rosterSelectedUserid = undefined
     rosterPanel.hidden = true
     gradePanel.hidden = true
+    stopRosterPrefetchPolling()
+    clearRosterPrefetchFlags()
     rosterList.replaceChildren()
     renderStudentLine()
     updateGradingModeUi()
@@ -1126,15 +1184,125 @@ async function loadGradingRoster(): Promise<void> {
   renderStudentLine()
   await refreshNotesPanel()
   hydrateSelectedFromPending()
+  await refreshPrefetchFlags()
+}
+
+function getRosterPrimaryCacheKeys(students: RosterStudent[] = rosterStudents): string[] {
+  const keys: string[] = []
+  for (const student of students) {
+    const primaryUrl = student.files[0]?.url
+    if (student.files.length > 0 && primaryUrl) {
+      keys.push(makeCacheKey(primaryUrl))
+    }
+  }
+  return keys
+}
+
+function setsEqual(left: Set<string>, right: Set<string>): boolean {
+  if (left.size !== right.size) return false
+  for (const value of left) {
+    if (!right.has(value)) return false
+  }
+  return true
+}
+
+function clearRosterPrefetchFlags(): void {
+  rosterReadyPrimaryCacheKeys = new Set()
+  rosterPendingPrimaryCacheKeys = new Set()
+}
+
+function updateRosterPrefetchFlags(ready: Set<string>, pending: Set<string>): void {
+  let changed = !setsEqual(rosterReadyPrimaryCacheKeys, ready)
+  changed = !setsEqual(rosterPendingPrimaryCacheKeys, pending) || changed
+  rosterReadyPrimaryCacheKeys = ready
+  rosterPendingPrimaryCacheKeys = pending
+  if (changed) renderRosterList()
+  else syncRosterPrefetchPolling()
+}
+
+/** Apply SW push without a round-trip; only roster primary keys affect badges. */
+function applyPrefetchStatusFromPayload(readyKeys: string[], pendingKeys: string[]): void {
+  const rosterKeys = new Set(getRosterPrimaryCacheKeys())
+  if (rosterKeys.size === 0) {
+    stopRosterPrefetchPolling()
+    updateRosterPrefetchFlags(new Set(), new Set())
+    return
+  }
+  const ready = new Set(readyKeys.filter((key) => rosterKeys.has(key)))
+  const pending = new Set(pendingKeys.filter((key) => rosterKeys.has(key)))
+  for (const key of ready) pending.delete(key)
+  updateRosterPrefetchFlags(ready, pending)
+}
+
+function stopRosterPrefetchPolling(): void {
+  if (rosterPrefetchPollTimer == null) return
+  window.clearInterval(rosterPrefetchPollTimer)
+  rosterPrefetchPollTimer = undefined
+  rosterPrefetchPollIntervalMs = 0
+}
+
+/**
+ * While the roster is visible: poll every 1s only if something is still Caching;
+ * otherwise a slow 5s poll catches LRU eviction clearing Cached badges.
+ */
+function syncRosterPrefetchPolling(): void {
+  const rosterVisible = rosterStudents.length > 0 && !rosterPanel.hidden
+  if (!rosterVisible || getRosterPrimaryCacheKeys().length === 0) {
+    stopRosterPrefetchPolling()
+    return
+  }
+  const intervalMs = rosterPendingPrimaryCacheKeys.size > 0 ? 1000 : 5000
+  if (rosterPrefetchPollTimer != null && rosterPrefetchPollIntervalMs === intervalMs) {
+    return
+  }
+  stopRosterPrefetchPolling()
+  rosterPrefetchPollIntervalMs = intervalMs
+  rosterPrefetchPollTimer = window.setInterval(() => {
+    void refreshPrefetchFlags()
+  }, intervalMs)
+}
+
+async function refreshPrefetchFlags(): Promise<void> {
+  const cacheKeys = getRosterPrimaryCacheKeys()
+  if (cacheKeys.length === 0) {
+    stopRosterPrefetchPolling()
+    updateRosterPrefetchFlags(new Set(), new Set())
+    return
+  }
+
+  syncRosterPrefetchPolling()
+  const requestToken = ++rosterCacheStatusRequestToken
+  const requestSignature = cacheKeys.join('\n')
+  const rosterKeys = new Set(cacheKeys)
+
+  try {
+    const response = (await chrome.runtime.sendMessage({
+      type: 'GET_CACHE_STATUS',
+      cacheKeys,
+    } satisfies ExtensionMessage)) as ExtensionResponse | undefined
+
+    if (requestToken !== rosterCacheStatusRequestToken) return
+    if (requestSignature !== getRosterPrimaryCacheKeys().join('\n')) return
+    if (!response?.ok) return
+
+    const ready = new Set((response.ready ?? []).filter((key) => rosterKeys.has(key)))
+    const pending = new Set((response.pendingKeys ?? []).filter((key) => rosterKeys.has(key)))
+    for (const key of ready) pending.delete(key)
+    updateRosterPrefetchFlags(ready, pending)
+  } catch {
+    // Ignore transient SW/message failures; polling or broadcast will retry.
+  }
 }
 
 function renderRosterList(): void {
   if (rosterStudents.length === 0) {
     rosterPanel.hidden = true
+    stopRosterPrefetchPolling()
     rosterList.replaceChildren()
     return
   }
   rosterPanel.hidden = false
+  syncRosterPrefetchPolling()
   rosterList.replaceChildren()
   const activeId = rosterSelectedUserid ?? currentUserid
 
@@ -1168,7 +1336,29 @@ function renderRosterList(): void {
     main.className = 'msp-roster-row-main'
     const name = document.createElement('div')
     name.className = 'msp-roster-row-name'
-    name.textContent = student.name
+    const nameText = document.createElement('span')
+    nameText.className = 'msp-roster-row-name-text'
+    nameText.textContent = student.name
+    name.appendChild(nameText)
+    const primaryUrl = student.files[0]?.url
+    if (student.files.length > 0 && primaryUrl) {
+      const cacheKey = makeCacheKey(primaryUrl)
+      if (rosterReadyPrimaryCacheKeys.has(cacheKey)) {
+        const badge = document.createElement('span')
+        badge.className = 'msp-roster-row-prefetched'
+        badge.textContent = 'Cached'
+        badge.title = 'Prefetched'
+        badge.setAttribute('aria-label', 'Prefetched')
+        name.appendChild(badge)
+      } else if (rosterPendingPrimaryCacheKeys.has(cacheKey)) {
+        const badge = document.createElement('span')
+        badge.className = 'msp-roster-row-prefetched msp-roster-row-prefetching'
+        badge.textContent = 'Caching'
+        badge.title = 'Prefetching'
+        badge.setAttribute('aria-label', 'Prefetching')
+        name.appendChild(badge)
+      }
+    }
     const metaLine = document.createElement('div')
     metaLine.className = 'msp-roster-row-meta'
     const bits = [
@@ -1322,6 +1512,7 @@ async function ensurePreviewFromRoster(
 
 async function saveQuickGradeFromPanel(options?: {
   grade?: string
+  comment?: string
   resumeUserid?: string
 }): Promise<boolean> {
   const student = selectedRosterStudent()
@@ -1333,7 +1524,7 @@ async function saveQuickGradeFromPanel(options?: {
   const savedUserid = student.userid
   const savedName = student.name
   const grade = (options?.grade ?? gradeInput.value).trim()
-  const comment = scratchNotes.value
+  const comment = options?.comment ?? scratchNotes.value
 
   if (gradingMode === 'bulkLocal') {
     if (!isValidQuickGradeValue(grade)) {
@@ -1343,6 +1534,7 @@ async function saveQuickGradeFromPanel(options?: {
     savingGrade = true
     saveGradeBtn.disabled = true
     updateFullMarkNextButton(student)
+    renderGradePresets(student)
     try {
       gradeInput.value = grade
       const key = pendingGradeKey(currentOrigin, currentCmid ?? '', savedUserid)
@@ -1389,6 +1581,7 @@ async function saveQuickGradeFromPanel(options?: {
   savingGrade = true
   saveGradeBtn.disabled = true
   updateFullMarkNextButton(student)
+  renderGradePresets(student)
   statusLine.textContent = 'Saving grade to Moodle…'
   gradeInput.value = grade
   const message: ExtensionMessage = {
@@ -1459,6 +1652,39 @@ async function fullMarkAndNext(): Promise<void> {
   // Bulk mode: Save locally already advances to the next student.
   if (gradingMode === 'oneByOne' && !nextUserid) {
     statusLine.textContent = 'Full mark saved · last student on this page'
+  }
+}
+
+async function applyGradePreset(preset: GradePreset): Promise<void> {
+  if (savingGrade || sendingBulk) return
+
+  const student = selectedRosterStudent()
+  if (!student) {
+    statusLine.textContent = 'Select a student first'
+    return
+  }
+
+  const grade = gradeFromPercent(student.gradeMax, preset.percent)
+  if (grade === undefined) {
+    statusLine.textContent = 'No max grade found for this student.'
+    return
+  }
+
+  gradeInput.value = grade
+  scratchNotes.value = preset.comment
+
+  const nextUserid = nextRosterUserid(student.userid)
+  const saved = await saveQuickGradeFromPanel({
+    grade,
+    comment: preset.comment,
+    resumeUserid: gradingMode === 'oneByOne' ? nextUserid ?? student.userid : undefined,
+  })
+  if (!saved) return
+
+  if (gradingMode === 'oneByOne') {
+    statusLine.textContent = nextUserid
+      ? 'Preset saved - opening next student...'
+      : 'Preset saved - last student on this page'
   }
 }
 
