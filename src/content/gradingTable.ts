@@ -171,17 +171,38 @@ export function detectRowUserId(row: Element): string | undefined {
   return undefined
 }
 
+/**
+ * Institutional ids may be plain digits (`244279`) or a 2-char cohort prefix
+ * plus digits (`2R274169`). Display/storage always keeps digits only (`274169`).
+ */
 export function parseIdentityFromFullnameText(text: string): {
   name: string
   idnumber?: string
 } {
   const cleaned = text.replace(/\s+/g, ' ').trim()
   if (!cleaned) return { name: '' }
-  const match = cleaned.match(/^(\d{4,})\s+(.+)$/)
-  if (match?.[1] && match[2]) {
-    return { idnumber: match[1], name: match[2].trim() }
+
+  const plain = cleaned.match(/^(\d{4,})\s+(.+)$/)
+  if (plain?.[1] && plain[2]) {
+    return { idnumber: plain[1], name: plain[2].trim() }
   }
+
+  // e.g. "2R274169 Rouvan Ihab …" → id 274169
+  const prefixed = cleaned.match(/^\d[A-Za-z](\d{4,})\s+(.+)$/)
+  if (prefixed?.[1] && prefixed[2]) {
+    return { idnumber: prefixed[1], name: prefixed[2].trim() }
+  }
+
   return { name: cleaned }
+}
+
+/** Strip a cohort prefix like `2R` when an idnumber was stored raw. */
+export function displayStudentIdnumber(idnumber: string | undefined): string | undefined {
+  if (!idnumber) return undefined
+  const trimmed = idnumber.trim()
+  if (!trimmed) return undefined
+  const prefixed = trimmed.match(/^\d[A-Za-z](\d{4,})$/)
+  return prefixed?.[1] ?? trimmed
 }
 
 function rowFullnameText(row: Element): string {

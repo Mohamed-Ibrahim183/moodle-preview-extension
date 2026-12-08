@@ -29,6 +29,7 @@ import {
   isGradingTablePage,
   isQuickGradingResultPage,
   aheadPrefetchFiles,
+  displayStudentIdnumber,
   saveQuickGradesBulk,
   parseIdentityFromFullnameText,
   pickRowPrimaryFile,
@@ -540,9 +541,8 @@ async function publishSelectedRosterStudent(
 
   const files = filesForRosterStudent(student)
   const studentKey = `user:${userid}`
-  const studentLabel = student.idnumber
-    ? `${student.idnumber} ${student.name}`
-    : student.name
+  const idnumber = displayStudentIdnumber(student.idnumber)
+  const studentLabel = idnumber ? `${idnumber} ${student.name}` : student.name
   const cmid = detectCmid()
   const row = findStudentRow(document, userid)
   const primary =
@@ -685,11 +685,12 @@ async function requestPreviewFromTableRow(link: DetectedLink): Promise<void> {
   })
   // Prefer the clicked file once the student context is published.
   if (seq === rosterSelectSeq) {
+    const clickedId = displayStudentIdnumber(student.idnumber)
     await requestPreviewForStudent(
       { url: link.url, filename: link.filename },
       student.files,
       `user:${userid}`,
-      student.idnumber ? `${student.idnumber} ${student.name}` : student.name,
+      clickedId ? `${clickedId} ${student.name}` : student.name,
       userid,
       detectCmid(),
     )

@@ -190,6 +190,8 @@ export type ExtensionMessage =
   | { type: 'PREFETCH_FILES'; files: SubmissionFile[]; studentKey?: string }
   | { type: 'NAVIGATE_STUDENT'; direction: 'next' | 'prev' }
   | { type: 'OPEN_SIDE_PANEL' }
+  /** Open the grading UI in a real browser fullscreen popup window. */
+  | { type: 'OPEN_FOCUS_WINDOW' }
   | { type: 'HOST_CONFIG_UPDATED' }
   | { type: 'GET_HOST_CONFIG' }
   | { type: 'GET_CACHE_STATUS'; cacheKeys: string[] }

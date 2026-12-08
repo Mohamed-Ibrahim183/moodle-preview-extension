@@ -1,5 +1,5 @@
 import '@meshesha/pptxjs/style.css'
-import { isValidQuickGradeValue } from '../content/gradingTable'
+import { displayStudentIdnumber, isValidQuickGradeValue } from '../content/gradingTable'
 import {
   fetchSubmissionFile,
   memoryToFetched,
@@ -31,6 +31,7 @@ import {
   reviewedStorageKey,
   setReviewed,
 } from '../lib/reviewed'
+import { submittedRosterStudents } from '../lib/rosterSubmitted'
 import { applyTheme, getSettings, rememberPreferredKind, saveSettings } from '../lib/settings'
 import {
   type CacheStatusChangedMessage,
@@ -63,6 +64,11 @@ const gradeInput = document.getElementById('gradeInput') as HTMLInputElement
 const gradeMaxLabel = document.getElementById('gradeMaxLabel') as HTMLElement
 const saveGradeBtn = document.getElementById('saveGradeBtn') as HTMLButtonElement
 const fullMarkNextBtn = document.getElementById('fullMarkNextBtn') as HTMLButtonElement
+const fullMarkAllBtn = document.getElementById('fullMarkAllBtn') as HTMLButtonElement
+const fullMarkAllModal = document.getElementById('fullMarkAllModal') as HTMLElement
+const fullMarkAllModalSummary = document.getElementById('fullMarkAllModalSummary') as HTMLElement
+const fullMarkAllCancelBtn = document.getElementById('fullMarkAllCancelBtn') as HTMLButtonElement
+const fullMarkAllConfirmBtn = document.getElementById('fullMarkAllConfirmBtn') as HTMLButtonElement
 const sendBulkBtn = document.getElementById('sendBulkBtn') as HTMLButtonElement
 const gradePresetsEl = document.getElementById('gradePresets') as HTMLElement
 const gradePresetsList = document.getElementById('gradePresetsList') as HTMLElement
@@ -86,6 +92,15 @@ const fileStrip = document.getElementById('fileStrip') as HTMLElement
 const fileStripList = document.getElementById('fileStripList') as HTMLElement
 const notesPanel = document.getElementById('notesPanel') as HTMLElement
 const scratchNotes = document.getElementById('scratchNotes') as HTMLTextAreaElement
+const focusTop = document.getElementById('focusTop') as HTMLElement
+const focusStudentLine = document.getElementById('focusStudentLine') as HTMLParagraphElement
+const focusStatusLine = document.getElementById('focusStatusLine') as HTMLParagraphElement
+const focusAvatar = document.getElementById('focusAvatar') as HTMLImageElement
+const focusCloseBtn = document.getElementById('focusCloseBtn') as HTMLButtonElement
+const focusPrevBtn = document.getElementById('focusPrevBtn') as HTMLButtonElement
+const focusNextBtn = document.getElementById('focusNextBtn') as HTMLButtonElement
+const fullscreenBtn = document.getElementById('fullscreenBtn') as HTMLButtonElement
+const fullScreenModeBtn = document.getElementById('fullScreenModeBtn') as HTMLButtonElement
 
 let cleanupCurrent: (() => void) | undefined
 let cleanupSecondary: (() => void) | undefined
@@ -128,6 +143,11 @@ let rosterPrefetchPollIntervalMs = 0
 let rosterCacheStatusRequestToken = 0
 /** Bumps on every roster select so stale async SELECT completions cannot paint/clear the wrong student. */
 let rosterSelectGeneration = 0
+/** Grading focus chrome (file strip / nav / bottom grade dock). */
+let gradeFocusMode = false
+let focusReturnFocus: HTMLElement | null = null
+/** True when this page is the dedicated browser fullscreen popup (`?focus=1`). */
+const isFocusWindow = new URLSearchParams(location.search).get('focus') === '1'
 
 interface LoadingUi {
   root: HTMLElement
@@ -153,9 +173,25 @@ async function boot(): Promise<void> {
   document.getElementById('zoomFit')?.addEventListener('click', () => {
     currentRender?.imageControls?.fit()
   })
-  document.getElementById('fullscreenBtn')?.addEventListener('click', () => {
+  fullscreenBtn.addEventListener('click', () => {
     void toggleFullscreen()
   })
+  fullScreenModeBtn.addEventListener('click', () => {
+    void toggleFullscreen()
+  })
+  focusCloseBtn.addEventListener('click', () => {
+    exitGradeFocus()
+  })
+  focusPrevBtn.addEventListener('click', () => {
+    void navigateStudent('prev')
+  })
+  focusNextBtn.addEventListener('click', () => {
+    void navigateStudent('next')
+  })
+  new MutationObserver(() => {
+    if (!gradeFocusMode) return
+    focusStatusLine.textContent = statusLine.textContent
+  }).observe(statusLine, { childList: true, characterData: true, subtree: true })
   document.getElementById('openOriginal')?.addEventListener('click', () => {
     if (currentUrl) window.open(currentUrl, '_blank', 'noopener,noreferrer')
   })
@@ -189,6 +225,21 @@ async function boot(): Promise<void> {
   fullMarkNextBtn.addEventListener('click', () => {
     void fullMarkAndNext()
   })
+  fullMarkAllBtn.addEventListener('click', () => {
+    openFullMarkAllModal()
+  })
+  fullMarkAllCancelBtn.addEventListener('click', () => {
+    closeFullMarkAllModal()
+  })
+  fullMarkAllConfirmBtn.addEventListener('click', () => {
+    void confirmFullMarkAllSubmitted()
+  })
+  fullMarkAllModal.addEventListener('click', (event) => {
+    const target = event.target
+    if (target instanceof HTMLElement && target.hasAttribute('data-full-mark-all-dismiss')) {
+      closeFullMarkAllModal()
+    }
+  })
   sendBulkBtn.addEventListener('click', () => {
     void sendPendingGradesToMoodle()
   })
@@ -206,6 +257,20 @@ async function boot(): Promise<void> {
   })
 
   window.addEventListener('keydown', (event) => {
+    if (!fullMarkAllModal.hidden) {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        closeFullMarkAllModal()
+      } else if (event.key === 'Tab') {
+        trapFullMarkAllModalFocus(event)
+      }
+      return
+    }
+    if (event.key === 'Escape' && gradeFocusMode) {
+      event.preventDefault()
+      exitGradeFocus()
+      return
+    }
     if (isTypingTarget(event.target)) return
     if (event.altKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
       event.preventDefault()
@@ -246,6 +311,10 @@ async function boot(): Promise<void> {
   await loadPendingPreview()
   await refreshPendingGrades()
   updateGradingModeUi()
+
+  if (isFocusWindow) {
+    enterGradeFocus()
+  }
 
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area === 'session' && changes[STORAGE_KEYS.pendingPreview]) {
@@ -871,11 +940,116 @@ function setImageButtonsEnabled(enabled: boolean): void {
 }
 
 async function toggleFullscreen(): Promise<void> {
-  if (document.fullscreenElement) {
-    await document.exitFullscreen()
+  if (isFocusWindow) {
+    // Already in the browser-wide window — Esc / Exit closes it.
+    window.close()
     return
   }
-  await previewRoot.requestFullscreen()
+
+  statusLine.textContent = 'Opening full screen…'
+  try {
+    const response = (await chrome.runtime.sendMessage({
+      type: 'OPEN_FOCUS_WINDOW',
+    } satisfies ExtensionMessage)) as ExtensionResponse | undefined
+    if (!response?.ok) {
+      statusLine.textContent =
+        response && 'error' in response && response.error
+          ? response.error
+          : 'Could not open full screen window'
+      return
+    }
+    statusLine.textContent = 'Full screen opened'
+  } catch (error) {
+    statusLine.textContent =
+      error instanceof Error ? error.message : 'Could not open full screen window'
+  }
+}
+
+function syncFocusModeButton(button: HTMLButtonElement): void {
+  button.setAttribute('aria-pressed', gradeFocusMode ? 'true' : 'false')
+  button.classList.toggle('is-active', gradeFocusMode)
+  button.textContent = gradeFocusMode ? 'Exit full screen' : 'Full screen'
+  button.title = gradeFocusMode
+    ? 'Exit full screen grading view (Esc)'
+    : 'Full screen grading view (F)'
+}
+
+function syncFocusChrome(): void {
+  focusTop.hidden = !gradeFocusMode
+  focusPrevBtn.hidden = !gradeFocusMode
+  focusNextBtn.hidden = !gradeFocusMode
+  syncFocusModeButton(fullscreenBtn)
+  syncFocusModeButton(fullScreenModeBtn)
+  updateFocusNavButtons()
+}
+
+function updateFocusNavButtons(): void {
+  if (!gradeFocusMode) return
+  // No roster yet: still allow Moodle grader prev/next via navigateStudent fallback.
+  if (rosterStudents.length === 0) {
+    focusPrevBtn.disabled = false
+    focusNextBtn.disabled = false
+    return
+  }
+  const current = rosterSelectedUserid ?? currentUserid
+  const index = rosterStudents.findIndex((s) => s.userid === current)
+  if (index < 0) {
+    focusPrevBtn.disabled = false
+    focusNextBtn.disabled = false
+    return
+  }
+  focusPrevBtn.disabled = index <= 0
+  focusNextBtn.disabled = index >= rosterStudents.length - 1
+}
+
+function enterGradeFocus(): void {
+  if (gradeFocusMode) return
+  gradeFocusMode = true
+  document.body.classList.add('msp-focus-mode')
+  focusReturnFocus =
+    document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : fullScreenModeBtn
+  syncFocusChrome()
+  syncFocusStudentHeader()
+  if (!gradePanel.hidden) {
+    gradeInput.focus()
+  }
+}
+
+function exitGradeFocus(): void {
+  if (isFocusWindow) {
+    window.close()
+    return
+  }
+  if (!gradeFocusMode) return
+  gradeFocusMode = false
+  document.body.classList.remove('msp-focus-mode')
+  syncFocusChrome()
+  const restore = focusReturnFocus
+  focusReturnFocus = null
+  if (restore?.isConnected) {
+    restore.focus()
+  } else {
+    fullScreenModeBtn.focus()
+  }
+}
+
+function syncFocusStudentHeader(): void {
+  if (!gradeFocusMode) return
+  focusStudentLine.textContent = studentLine.textContent
+  focusStudentLine.classList.toggle('is-empty', studentLine.classList.contains('is-empty'))
+  focusStatusLine.textContent = statusLine.textContent
+  if (!studentAvatar.hidden && studentAvatar.src) {
+    focusAvatar.hidden = false
+    focusAvatar.src = studentAvatar.src
+    focusAvatar.alt = studentAvatar.alt
+  } else {
+    focusAvatar.hidden = true
+    focusAvatar.removeAttribute('src')
+    focusAvatar.alt = ''
+  }
+  updateFocusNavButtons()
 }
 
 function showError(host: HTMLElement, message: string): void {
@@ -970,11 +1144,18 @@ function selectedRosterStudent(): RosterStudent | undefined {
   return rosterStudents.find((s) => s.userid === userid)
 }
 
+function rosterDisplayName(student: Pick<RosterStudent, 'name' | 'idnumber'>): string {
+  const idnumber = displayStudentIdnumber(student.idnumber)
+  return idnumber ? `${idnumber} ${student.name}` : student.name
+}
+
 function renderStudentLine(): void {
   const rosterStudent = selectedRosterStudent()
-  const label = rosterStudent?.name ?? currentStudentLabel
   const userid = rosterStudent?.userid ?? currentUserid
-  const idnumber = rosterStudent?.idnumber
+  const idnumber = displayStudentIdnumber(rosterStudent?.idnumber)
+  const label = rosterStudent
+    ? rosterDisplayName(rosterStudent)
+    : currentStudentLabel
 
   if (label) {
     studentLine.textContent = label
@@ -987,12 +1168,10 @@ function renderStudentLine(): void {
     studentLine.classList.add('is-empty')
   }
 
-  const idParts: string[] = []
-  if (idnumber) idParts.push(`ID ${idnumber}`)
-  if (userid) idParts.push(`user ${userid}`)
-  if (idParts.length > 0) {
+  // Institutional id is shown in the name line; Moodle userid stays hidden.
+  if (idnumber && !rosterStudent) {
     studentIds.hidden = false
-    studentIds.textContent = idParts.join(' · ')
+    studentIds.textContent = `ID ${idnumber}`
     studentIds.classList.remove('is-empty')
   } else {
     studentIds.hidden = true
@@ -1011,6 +1190,7 @@ function renderStudentLine(): void {
     studentAvatar.alt = ''
   }
 
+  syncFocusStudentHeader()
   renderGradePanel(rosterStudent)
 }
 
@@ -1039,6 +1219,10 @@ function updateGradingModeUi(): void {
   saveGradeBtn.textContent = bulk ? 'Save locally' : 'Save to Moodle'
   saveGradeBtn.disabled = savingGrade || sendingBulk
   updateFullMarkNextButton()
+  updateFullMarkAllButton()
+  if ((savingGrade || sendingBulk) && !fullMarkAllModal.hidden) {
+    closeFullMarkAllModal()
+  }
 
   const onPage = pendingOnCurrentRosterPage()
   sendBulkBtn.hidden = !bulk
@@ -1102,6 +1286,7 @@ function renderGradePanel(student: RosterStudent | undefined): void {
   gradeMaxLabel.textContent = student.gradeMax ? `/ ${student.gradeMax}` : ''
   saveGradeBtn.disabled = savingGrade || sendingBulk
   updateFullMarkNextButton(student)
+  updateFullMarkAllButton()
   const bulk = gradingMode === 'bulkLocal'
   const onPage = pendingOnCurrentRosterPage()
   sendBulkBtn.hidden = !bulk
@@ -1129,6 +1314,104 @@ function updateFullMarkNextButton(student?: RosterStudent): void {
   fullMarkNextBtn.title = full
     ? `Set grade to ${full}, save, and go to the next student`
     : 'Full mark unavailable (no max grade on this row)'
+}
+
+function resolveFullMarkForRoster(): string | undefined {
+  const selected = selectedRosterStudent()
+  const fromSelected = normalizeFullMark(selected?.gradeMax)
+  if (fromSelected) return fromSelected
+  for (const student of rosterStudents) {
+    const full = normalizeFullMark(student.gradeMax)
+    if (full) return full
+  }
+  return undefined
+}
+
+function updateFullMarkAllButton(): void {
+  const full = resolveFullMarkForRoster()
+  const submittedCount = submittedRosterStudents(rosterStudents).length
+  const ready = Boolean(full) && submittedCount > 0 && !savingGrade && !sendingBulk
+  fullMarkAllBtn.disabled = !ready
+  fullMarkAllBtn.title = !full
+    ? 'Full mark unavailable (no max grade on this page)'
+    : submittedCount === 0
+      ? 'No submitted students on this page'
+      : `Give full mark (${full}) to ${submittedCount} submitted student${submittedCount === 1 ? '' : 's'} on this page`
+}
+
+let fullMarkAllModalReturnFocus: HTMLElement | null = null
+
+function fullMarkAllModalFocusables(): HTMLElement[] {
+  return [fullMarkAllCancelBtn, fullMarkAllConfirmBtn].filter(
+    (el) => !el.disabled && el.getClientRects().length > 0,
+  )
+}
+
+function trapFullMarkAllModalFocus(event: KeyboardEvent): void {
+  const focusables = fullMarkAllModalFocusables()
+  if (focusables.length === 0) {
+    event.preventDefault()
+    return
+  }
+  const first = focusables[0]!
+  const last = focusables[focusables.length - 1]!
+  const active = document.activeElement
+  if (event.shiftKey) {
+    if (active === first || !fullMarkAllModal.contains(active)) {
+      event.preventDefault()
+      last.focus()
+    }
+    return
+  }
+  if (active === last || !fullMarkAllModal.contains(active)) {
+    event.preventDefault()
+    first.focus()
+  }
+}
+
+function refreshFullMarkAllModalSummary(): void {
+  if (fullMarkAllModal.hidden) return
+  const full = resolveFullMarkForRoster()
+  const submittedCount = submittedRosterStudents(rosterStudents).length
+  if (!full || submittedCount === 0) {
+    closeFullMarkAllModal()
+    updateFullMarkAllButton()
+    return
+  }
+  fullMarkAllModalSummary.textContent = `Will set grade ${full} for ${submittedCount} submitted student${submittedCount === 1 ? '' : 's'} on this page.`
+}
+
+function openFullMarkAllModal(): void {
+  if (savingGrade || sendingBulk) return
+  const full = resolveFullMarkForRoster()
+  const submitted = submittedRosterStudents(rosterStudents)
+  if (!full || submitted.length === 0) {
+    updateFullMarkAllButton()
+    statusLine.textContent =
+      !full
+        ? 'No max grade found on this page.'
+        : 'No submitted students on this page.'
+    return
+  }
+
+  fullMarkAllModalReturnFocus =
+    document.activeElement instanceof HTMLElement ? document.activeElement : fullMarkAllBtn
+  fullMarkAllModalSummary.textContent = `Will set grade ${full} for ${submitted.length} submitted student${submitted.length === 1 ? '' : 's'} on this page.`
+  fullMarkAllConfirmBtn.disabled = false
+  fullMarkAllModal.hidden = false
+  fullMarkAllCancelBtn.focus()
+}
+
+function closeFullMarkAllModal(): void {
+  if (fullMarkAllModal.hidden) return
+  fullMarkAllModal.hidden = true
+  const restore = fullMarkAllModalReturnFocus
+  fullMarkAllModalReturnFocus = null
+  if (restore && restore.isConnected && !restore.hasAttribute('disabled')) {
+    restore.focus()
+  } else if (!fullMarkAllBtn.disabled) {
+    fullMarkAllBtn.focus()
+  }
 }
 
 function renderGradePresets(student?: RosterStudent): void {
@@ -1166,6 +1449,7 @@ async function loadGradingRoster(): Promise<void> {
     rosterSelectedUserid = undefined
     rosterPanel.hidden = true
     gradePanel.hidden = true
+    closeFullMarkAllModal()
     stopRosterPrefetchPolling()
     clearRosterPrefetchFlags()
     rosterList.replaceChildren()
@@ -1184,6 +1468,7 @@ async function loadGradingRoster(): Promise<void> {
   renderStudentLine()
   await refreshNotesPanel()
   hydrateSelectedFromPending()
+  refreshFullMarkAllModalSummary()
   await refreshPrefetchFlags()
 }
 
@@ -1299,6 +1584,7 @@ function renderRosterList(): void {
     rosterPanel.hidden = true
     stopRosterPrefetchPolling()
     rosterList.replaceChildren()
+    updateFocusNavButtons()
     return
   }
   rosterPanel.hidden = false
@@ -1338,7 +1624,7 @@ function renderRosterList(): void {
     name.className = 'msp-roster-row-name'
     const nameText = document.createElement('span')
     nameText.className = 'msp-roster-row-name-text'
-    nameText.textContent = student.name
+    nameText.textContent = rosterDisplayName(student)
     name.appendChild(nameText)
     const primaryUrl = student.files[0]?.url
     if (student.files.length > 0 && primaryUrl) {
@@ -1362,13 +1648,12 @@ function renderRosterList(): void {
     const metaLine = document.createElement('div')
     metaLine.className = 'msp-roster-row-meta'
     const bits = [
-      student.idnumber ? `ID ${student.idnumber}` : null,
-      `user ${student.userid}`,
       student.grade != null && student.grade !== ''
         ? `grade ${student.grade}${student.gradeMax ? `/${student.gradeMax}` : ''}`
         : null,
     ].filter(Boolean)
     metaLine.textContent = bits.join(' · ')
+    metaLine.hidden = bits.length === 0
     main.append(name, metaLine)
 
     const files = document.createElement('div')
@@ -1392,6 +1677,7 @@ function renderRosterList(): void {
     })
     rosterList.appendChild(row)
   }
+  updateFocusNavButtons()
 }
 
 function initialsFor(name: string): string {
@@ -1441,11 +1727,7 @@ async function selectRosterStudent(userid: string): Promise<void> {
   currentUserid = userid
   const student = rosterStudents.find((s) => s.userid === userid)
   currentStudentKey = `user:${userid}`
-  currentStudentLabel = student
-    ? student.idnumber
-      ? `${student.idnumber} ${student.name}`
-      : student.name
-    : undefined
+  currentStudentLabel = student ? rosterDisplayName(student) : undefined
   if (previousUserid !== userid) {
     clearPreviewForStudentSwitch()
   }
@@ -1652,6 +1934,81 @@ async function fullMarkAndNext(): Promise<void> {
   // Bulk mode: Save locally already advances to the next student.
   if (gradingMode === 'oneByOne' && !nextUserid) {
     statusLine.textContent = 'Full mark saved · last student on this page'
+  }
+}
+
+async function confirmFullMarkAllSubmitted(): Promise<void> {
+  if (savingGrade || sendingBulk) return
+
+  // Latch immediately so a second confirm click cannot double-submit.
+  sendingBulk = true
+  fullMarkAllConfirmBtn.disabled = true
+  updateGradingModeUi()
+  renderGradePanel(selectedRosterStudent())
+
+  const full = resolveFullMarkForRoster()
+  const submitted = submittedRosterStudents(rosterStudents)
+  if (!full || submitted.length === 0) {
+    sendingBulk = false
+    closeFullMarkAllModal()
+    updateGradingModeUi()
+    renderGradePanel(selectedRosterStudent())
+    statusLine.textContent =
+      !full
+        ? 'No max grade found on this page.'
+        : 'No submitted students on this page.'
+    return
+  }
+
+  closeFullMarkAllModal()
+
+  const items = submitted.map((student) => ({
+    userid: student.userid,
+    grade: full,
+  }))
+  const resumeUserid = rosterSelectedUserid ?? currentUserid
+  const message: ExtensionMessage = {
+    type: 'SAVE_QUICK_GRADES_BULK',
+    items,
+    resumeUserid,
+  }
+
+  try {
+    const response = (await chrome.runtime.sendMessage(message)) as ExtensionResponse | undefined
+    if (!response?.ok) {
+      statusLine.textContent =
+        response && 'error' in response && response.error
+          ? response.error
+          : 'Could not give full mark to submitted students'
+      return
+    }
+
+    const submittedIds = new Set(items.map((item) => item.userid))
+    const pendingKeys = items
+      .filter((item) => pendingByUserid.has(item.userid))
+      .map((item) => pendingGradeKey(currentOrigin, currentCmid ?? '', item.userid))
+    if (pendingKeys.length > 0) {
+      await removePendingGrades(pendingKeys)
+      for (const item of items) pendingByUserid.delete(item.userid)
+    }
+
+    rosterStudents = rosterStudents.map((student) =>
+      submittedIds.has(student.userid) ? { ...student, grade: full } : student,
+    )
+    renderRosterList()
+
+    if (resumeUserid && submittedIds.has(resumeUserid) && document.activeElement !== gradeInput) {
+      gradeInput.value = full
+    }
+
+    statusLine.textContent = `Giving full mark (${full}) to ${items.length} submitted student${items.length === 1 ? '' : 's'}…`
+  } catch (error) {
+    statusLine.textContent =
+      error instanceof Error ? error.message : 'Could not give full mark to submitted students'
+  } finally {
+    sendingBulk = false
+    updateGradingModeUi()
+    renderGradePanel(selectedRosterStudent())
   }
 }
 

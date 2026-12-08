@@ -322,6 +322,92 @@ body {
   border: 1px solid var(--accent);
 }
 
+.msp-button-danger {
+  background: var(--danger);
+  color: #fff;
+  border: 1px solid transparent;
+}
+
+.msp-button-danger:hover:not(:disabled) {
+  filter: brightness(0.95);
+}
+
+[data-theme='dark'] .msp-button-danger {
+  color: #1a1010;
+  background: color-mix(in srgb, var(--danger) 85%, #fff 15%);
+}
+
+.msp-button:disabled,
+.msp-button-secondary:disabled,
+.msp-button-danger:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  filter: none;
+}
+
+.msp-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+}
+
+.msp-modal[hidden] {
+  display: none;
+}
+
+.msp-modal-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgb(15 20 28 / 55%);
+}
+
+.msp-modal-card {
+  position: relative;
+  z-index: 1;
+  width: min(100%, 22rem);
+  display: grid;
+  gap: 0.65rem;
+  padding: 1rem 1.05rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: 0 16px 40px var(--shadow);
+}
+
+.msp-modal-title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--danger);
+}
+
+.msp-modal-body,
+.msp-modal-summary {
+  margin: 0;
+  font-size: 0.82rem;
+  line-height: 1.4;
+  color: var(--ink);
+}
+
+.msp-modal-summary {
+  padding: 0.55rem 0.65rem;
+  border-radius: 6px;
+  background: var(--danger-bg);
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.msp-modal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.45rem;
+  margin-top: 0.25rem;
+}
+
 .msp-grade-panel {
   background: var(--surface);
   border: 1px solid var(--border);
@@ -501,10 +587,194 @@ body {
   box-shadow: 0 8px 24px var(--shadow);
 }
 
-.msp-preview-root:fullscreen {
-  background: var(--bg);
-  padding: 1rem;
-  border-radius: 0;
+/* Grade focus mode replaces preview-only fullscreen. */
+.msp-focus-top[hidden],
+.msp-focus-nav[hidden] {
+  display: none !important;
+}
+
+.msp-focus-top {
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  padding: 0.35rem 0.15rem;
+}
+
+.msp-focus-student {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.msp-focus-avatar {
+  border-radius: 999px;
+  object-fit: cover;
+  flex: 0 0 auto;
+}
+
+.msp-focus-student-text {
+  min-width: 0;
+}
+
+.msp-focus-student-line {
+  margin: 0;
+  font-size: 0.88rem;
+  font-weight: 650;
+  line-height: 1.25;
+  word-break: break-word;
+}
+
+.msp-focus-student-line.is-empty {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.msp-focus-status {
+  margin: 0.15rem 0 0;
+  font-size: 0.72rem;
+}
+
+.msp-focus-close {
+  flex: 0 0 auto;
+  width: 2.1rem;
+  height: 2.1rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 1.35rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.msp-focus-close:hover {
+  background: var(--danger-bg);
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.msp-focus-nav {
+  position: absolute;
+  top: 50%;
+  z-index: 5;
+  transform: translateY(-50%);
+  width: 2.4rem;
+  height: 2.4rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  color: var(--ink);
+  font: inherit;
+  font-size: 1.6rem;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: 0 6px 18px var(--shadow);
+}
+
+.msp-focus-nav:hover:not(:disabled) {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.msp-focus-nav:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.msp-focus-nav.is-prev {
+  left: 0.55rem;
+}
+
+.msp-focus-nav.is-next {
+  right: 0.55rem;
+}
+
+html,
+body.msp-focus-mode {
+  height: 100%;
+}
+
+body.msp-focus-mode {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto auto minmax(0, 1fr) auto auto;
+  grid-template-areas:
+    'focusTop'
+    'files'
+    'meta'
+    'preview'
+    'grade'
+    'notes';
+  /* Fill the side panel only — never browser fullscreen (that steals Moodle width). */
+  height: 100%;
+  max-height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  gap: 0.45rem;
+  padding: 0.55rem 0.65rem 0.65rem;
+}
+
+body.msp-focus-mode .msp-focus-top {
+  display: flex;
+  grid-area: focusTop;
+}
+
+body.msp-focus-mode .msp-header,
+body.msp-focus-mode #setupBanner,
+body.msp-focus-mode #rosterPanel,
+body.msp-focus-mode #fullMarkAllModal {
+  display: none !important;
+}
+
+body.msp-focus-mode #fileStrip {
+  grid-area: files;
+  max-height: 5.5rem;
+  overflow: auto;
+}
+
+body.msp-focus-mode #meta {
+  grid-area: meta;
+}
+
+body.msp-focus-mode #previewPanes {
+  grid-area: preview;
+  position: relative;
+  min-height: 0;
+}
+
+body.msp-focus-mode #gradePanel {
+  grid-area: grade;
+  max-height: 12rem;
+  overflow: auto;
+}
+
+body.msp-focus-mode #notesPanel {
+  grid-area: notes;
+  max-height: 8rem;
+  overflow: auto;
+}
+
+body.msp-focus-mode #fullMarkAllBtn,
+body.msp-focus-mode .msp-grade-hint,
+body.msp-focus-mode .msp-preview-root-secondary {
+  display: none !important;
+}
+
+body.msp-focus-mode #previewPanes.is-split {
+  flex-direction: column;
+}
+
+body.msp-focus-mode .msp-preview-root {
+  min-height: 0;
+  height: 100%;
+}
+
+body.msp-focus-mode .msp-notes-input {
+  min-height: 2.6rem;
+  max-height: 5.5rem;
 }
 
 .msp-empty {
@@ -524,21 +794,38 @@ body {
   line-height: 1.4;
 }
 
+.msp-preview-root:has(> .msp-image-wrap) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
 .msp-image-wrap {
   display: flex;
   justify-content: center;
-  align-items: flex-start;
+  align-items: center;
+  flex: 1 1 auto;
+  width: 100%;
   min-height: 200px;
+  height: 100%;
   overflow: auto;
   outline: none;
 }
 
 .msp-image {
+  display: block;
   max-width: 100%;
+  max-height: 100%;
+  width: auto;
   height: auto;
+  object-fit: contain;
   border-radius: 4px;
-  transform-origin: top center;
+  transform-origin: center center;
   transition: transform 0.08s ease-out;
+}
+
+body.msp-focus-mode .msp-image-wrap {
+  min-height: 0;
 }
 
 .msp-video {

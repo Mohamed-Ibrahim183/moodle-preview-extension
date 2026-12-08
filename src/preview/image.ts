@@ -29,9 +29,22 @@ export function renderImagePreview(
   let revoked = false
 
   const applyTransform = (): void => {
-    img.style.transform = mode === 'fit' ? 'none' : `scale(${scale})`
-    img.style.maxWidth = mode === 'fit' ? '100%' : 'none'
-    img.style.width = mode === 'fit' ? 'auto' : `${img.naturalWidth}px`
+    if (mode === 'fit') {
+      // Contain inside the preview pane — never stretch aspect ratio.
+      img.style.transform = 'none'
+      img.style.maxWidth = '100%'
+      img.style.maxHeight = '100%'
+      img.style.width = 'auto'
+      img.style.height = 'auto'
+      img.style.objectFit = 'contain'
+      return
+    }
+    img.style.transform = `scale(${scale})`
+    img.style.maxWidth = 'none'
+    img.style.maxHeight = 'none'
+    img.style.width = `${img.naturalWidth}px`
+    img.style.height = 'auto'
+    img.style.objectFit = 'contain'
   }
 
   img.addEventListener('load', () => {

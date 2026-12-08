@@ -7,14 +7,33 @@
     <script type="module" crossorigin src="/assets/rolldown-runtime-DUjHZjTj.js"></script>
     <script type="module" crossorigin src="/assets/modulepreload-polyfill-P2Xu9kJm.js"></script>
     <script type="module" crossorigin src="/assets/mime-B8uxZHr3.js"></script>
-    <script type="module" crossorigin src="/assets/gradingTable-CMBNZ3bt.js"></script>
+    <script type="module" crossorigin src="/assets/gradingTable-Bqpw5D_o.js"></script>
     <script type="module" crossorigin src="/assets/host-C3FY58TY.js"></script>
     <script type="module" crossorigin src="/assets/previewCache-Dba1lsvZ.js"></script>
     <script type="module" crossorigin src="/assets/settings-5TCl0izD.js"></script>
-    <script type="module" crossorigin src="/assets/sidepanel-CTH0_onV.js"></script>
-    <link rel="stylesheet" crossorigin href="/assets/sidepanel-BBgxg9hB.css">
+    <script type="module" crossorigin src="/assets/sidepanel-BB88k35y.js"></script>
+    <link rel="stylesheet" crossorigin href="/assets/sidepanel-BOOC79RY.css">
   </head>
   <body>
+    <div id="focusTop" class="msp-focus-top" hidden>
+      <div class="msp-focus-student">
+        <img class="msp-focus-avatar" id="focusAvatar" alt="" hidden width="28" height="28" />
+        <div class="msp-focus-student-text">
+          <p class="msp-focus-student-line is-empty" id="focusStudentLine">No student selected</p>
+          <p class="msp-muted msp-focus-status" id="focusStatusLine"></p>
+        </div>
+      </div>
+      <button
+        type="button"
+        class="msp-focus-close"
+        id="focusCloseBtn"
+        title="Exit focus (Esc)"
+        aria-label="Exit focus mode"
+      >
+        ×
+      </button>
+    </div>
+
     <header class="msp-header">
       <div class="msp-brand">
         <img class="msp-logo" src="/icons/icon48.png" alt="" width="28" height="28" />
@@ -59,6 +78,15 @@
           Auto Preview
         </button>
         <button type="button" class="msp-icon-btn" id="themeToggle" title="Toggle theme">Dark</button>
+        <button
+          type="button"
+          class="msp-icon-btn"
+          id="fullScreenModeBtn"
+          title="Full screen grading view (F)"
+          aria-pressed="false"
+        >
+          Full screen
+        </button>
         <button type="button" class="msp-icon-btn" id="splitToggle" title="Split pane for a second file" aria-pressed="false">
           Split
         </button>
@@ -119,6 +147,14 @@
         >
           Full + Next
         </button>
+        <button
+          type="button"
+          class="msp-button msp-button-danger"
+          id="fullMarkAllBtn"
+          title="Give full mark to every student on this page who has submitted"
+        >
+          Full mark all submitted
+        </button>
         <button type="button" class="msp-button" id="saveGradeBtn">Save to Moodle</button>
         <button type="button" class="msp-button msp-button-secondary" id="sendBulkBtn" hidden>
           Send 0 to Moodle
@@ -148,13 +184,41 @@
           <button type="button" class="msp-icon-btn" id="zoomOut" title="Zoom out (−)">−</button>
           <button type="button" class="msp-icon-btn" id="zoomIn" title="Zoom in (+)">+</button>
           <button type="button" class="msp-icon-btn" id="zoomFit" title="Fit width">Fit</button>
-          <button type="button" class="msp-icon-btn" id="fullscreenBtn" title="Fullscreen (F)">Full</button>
+          <button
+            type="button"
+            class="msp-icon-btn"
+            id="fullscreenBtn"
+            title="Full screen grading view (F)"
+            aria-pressed="false"
+          >
+            Full screen
+          </button>
           <button type="button" class="msp-icon-btn" id="openOriginal" title="Open Moodle file">Open</button>
         </div>
       </div>
     </section>
 
     <div id="previewPanes" class="msp-preview-panes">
+      <button
+        type="button"
+        class="msp-focus-nav is-prev"
+        id="focusPrevBtn"
+        hidden
+        title="Previous student (Alt+←)"
+        aria-label="Previous student"
+      >
+        ‹
+      </button>
+      <button
+        type="button"
+        class="msp-focus-nav is-next"
+        id="focusNextBtn"
+        hidden
+        title="Next student (Alt+→)"
+        aria-label="Next student"
+      >
+        ›
+      </button>
       <main id="previewRoot" class="msp-preview-root" aria-live="polite">
         <p class="msp-empty">
           Click <strong>Preview</strong> next to a student submission on a Moodle grading page, or enable
@@ -179,6 +243,35 @@
         placeholder="Feedback comment for this student…"
       ></textarea>
     </section>
+
+    <div
+      id="fullMarkAllModal"
+      class="msp-modal"
+      hidden
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="fullMarkAllModalTitle"
+      aria-describedby="fullMarkAllModalBody fullMarkAllModalSummary"
+    >
+      <div class="msp-modal-backdrop" data-full-mark-all-dismiss></div>
+      <div class="msp-modal-card">
+        <h2 id="fullMarkAllModalTitle" class="msp-modal-title">Give full mark to all submitted?</h2>
+        <p id="fullMarkAllModalBody" class="msp-modal-body">
+          This will write the maximum grade to Moodle for every student on this page who has
+          submitted. Existing feedback comments are left unchanged. This cannot be undone from
+          the extension.
+        </p>
+        <p id="fullMarkAllModalSummary" class="msp-modal-summary"></p>
+        <div class="msp-modal-actions">
+          <button type="button" class="msp-button msp-button-secondary" id="fullMarkAllCancelBtn">
+            Cancel
+          </button>
+          <button type="button" class="msp-button msp-button-danger" id="fullMarkAllConfirmBtn">
+            Give full mark
+          </button>
+        </div>
+      </div>
+    </div>
 
   </body>
 </html>

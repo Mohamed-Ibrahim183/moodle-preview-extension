@@ -30,7 +30,12 @@ const MAX_TRACKED_CACHE_KEYS = MAX_PREFETCH_WINDOW + 8
 let lastStudentKey: string | undefined
 let lastPreviewSeq = 0
 let lastGradingTabId: number | undefined
+let focusWindowId: number | undefined
 const trackedCacheKeys = new Set<string>()
+
+chrome.windows.onRemoved.addListener((windowId) => {
+  if (windowId === focusWindowId) focusWindowId = undefined
+})
 
 chrome.runtime.onInstalled.addListener(() => {
   void chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true })
@@ -77,6 +82,9 @@ async function handleMessage(
     case 'OPEN_SIDE_PANEL': {
       openSidePanelSync(sender)
       return { ok: true }
+    }
+    case 'OPEN_FOCUS_WINDOW': {
+      return openFocusWindow()
     }
     case 'CLAIM_PREVIEW': {
       const result = claimOrStatus(message.cacheKey)
@@ -447,10 +455,12 @@ function sanitizeRosterStudents(students: RosterStudent[] | undefined): RosterSt
         typeof student.name === 'string' && student.name.trim()
           ? student.name.trim()
           : `User ${student.userid}`,
-      idnumber:
-        typeof student.idnumber === 'string' && student.idnumber.trim()
-          ? student.idnumber.trim()
-          : undefined,
+      idnumber: (() => {
+        if (typeof student.idnumber !== 'string' || !student.idnumber.trim()) return undefined
+        const trimmed = student.idnumber.trim()
+        const prefixed = trimmed.match(/^\d[A-Za-z](\d{4,})$/)
+        return prefixed?.[1] ?? trimmed
+      })(),
       profileImageUrl:
         typeof student.profileImageUrl === 'string' &&
         /^https?:\/\//i.test(student.profileImageUrl)
@@ -545,6 +555,54 @@ async function queuePreview(
     cmid,
   }
   await chrome.storage.session.set({ [STORAGE_KEYS.pendingPreview]: pending })
+}
+
+async function openFocusWindow(): Promise<ExtensionResponse> {
+  if (typeof focusWindowId === 'number') {
+    try {
+      await chrome.windows.update(focusWindowId, { focused: true, state: 'fullscreen' })
+      return { ok: true }
+    } catch {
+      focusWindowId = undefined
+    }
+  }
+
+  const url = `${chrome.runtime.getURL('src/sidepanel/index.html')}?focus=1`
+  try {
+    const win = await chrome.windows.create({
+      url,
+      type: 'popup',
+      state: 'fullscreen',
+    })
+    focusWindowId = win?.id
+    return { ok: true }
+  } catch (error) {
+    // Some platforms reject state:fullscreen on create — fall back to maximized popup.
+    try {
+      const win = await chrome.windows.create({
+        url,
+        type: 'popup',
+        state: 'maximized',
+      })
+      focusWindowId = win?.id
+      if (typeof focusWindowId === 'number') {
+        try {
+          await chrome.windows.update(focusWindowId, { state: 'fullscreen' })
+        } catch {
+          // Maximized popup is still browser-wide.
+        }
+      }
+      return { ok: true }
+    } catch (fallbackError) {
+      const text =
+        fallbackError instanceof Error
+          ? fallbackError.message
+          : error instanceof Error
+            ? error.message
+            : 'Could not open full screen window'
+      return { ok: false, error: text }
+    }
+  }
 }
 
 function openSidePanelSync(sender: chrome.runtime.MessageSender): void {

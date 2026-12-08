@@ -43,7 +43,7 @@
   "content_scripts": [
     {
       "js": [
-        "assets/grading.ts-loader-cpRzJRhO.js"
+        "assets/grading.ts-loader-h8vTSyQ8.js"
       ],
       "matches": [
         "http://*/*",
@@ -60,10 +60,10 @@
       ],
       "resources": [
         "assets/host-C3FY58TY.js",
-        "assets/gradingTable-CMBNZ3bt.js",
+        "assets/gradingTable-Bqpw5D_o.js",
         "assets/settings-5TCl0izD.js",
         "assets/mime-B8uxZHr3.js",
-        "assets/grading.ts-Bs3a5T1N.js"
+        "assets/grading.ts-CMkjVcl2.js"
       ],
       "use_dynamic_url": false
     }

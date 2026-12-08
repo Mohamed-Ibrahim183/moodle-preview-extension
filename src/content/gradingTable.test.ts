@@ -12,6 +12,7 @@ import {
   isValidQuickGradeValue,
   aheadPrefetchFiles,
   neighborPrefetchFiles,
+  displayStudentIdnumber,
   parseIdentityFromFullnameText,
   saveQuickGrade,
   saveQuickGradesBulk,
@@ -50,8 +51,29 @@ describe('parseIdentityFromFullnameText', () => {
     })
   })
 
+  it('strips a 2-char cohort prefix and keeps digits only', () => {
+    expect(
+      parseIdentityFromFullnameText('2R274169 Rouvan Ihab Khaled Abdou Behiry'),
+    ).toEqual({
+      idnumber: '274169',
+      name: 'Rouvan Ihab Khaled Abdou Behiry',
+    })
+    expect(parseIdentityFromFullnameText('2S273262 Sandy Nagy')).toEqual({
+      idnumber: '273262',
+      name: 'Sandy Nagy',
+    })
+  })
+
   it('keeps plain names without idnumber', () => {
     expect(parseIdentityFromFullnameText('Jane Doe')).toEqual({ name: 'Jane Doe' })
+  })
+})
+
+describe('displayStudentIdnumber', () => {
+  it('strips cohort prefix from a raw idnumber', () => {
+    expect(displayStudentIdnumber('2R274169')).toBe('274169')
+    expect(displayStudentIdnumber('244279')).toBe('244279')
+    expect(displayStudentIdnumber(undefined)).toBeUndefined()
   })
 })
 
