@@ -571,6 +571,21 @@ export function primaryFileForStudent(student: RosterStudent): SubmissionFile | 
   return student.files[0]
 }
 
+/**
+ * Cap same-student sibling prefetch so large multi-file submissions do not
+ * flood the network. Ahead-window students still prefetch all files.
+ */
+export const MAX_SIBLING_PREFETCH = 3
+
+export function siblingPrefetchFiles<T extends { url: string }>(
+  files: readonly T[],
+  activeUrl: string,
+  limit = MAX_SIBLING_PREFETCH,
+): T[] {
+  const capped = Number.isFinite(limit) ? Math.max(0, Math.floor(limit)) : MAX_SIBLING_PREFETCH
+  return files.filter((file) => file.url !== activeUrl).slice(0, capped)
+}
+
 /** Neighbor primary files for prefetch around the selected index. */
 export function neighborPrefetchFiles(
   students: RosterStudent[],

@@ -35,6 +35,7 @@ import {
   pickRowPrimaryFile,
   primaryFileForStudent,
   saveQuickGrade,
+  siblingPrefetchFiles,
 } from './gradingTable'
 import {
   detectSubmissionLinks,
@@ -306,9 +307,9 @@ function maybeAutoPreview(): void {
 function maybePrefetchSiblings(links: DetectedLink[], activeUrl: string): void {
   if (!prefetchEnabled || !isExtensionAlive()) return
   const pref = settingsCache ? getAssignmentPref(settingsCache, detectCmid()) : undefined
-  const ranked = rankSubmissionLinks(links, pref)
-    .filter((link) => link.url !== activeUrl)
-    .map((link) => ({ url: link.url, filename: link.filename }))
+  const ranked = siblingPrefetchFiles(rankSubmissionLinks(links, pref), activeUrl).map(
+    (link) => ({ url: link.url, filename: link.filename }),
+  )
   if (ranked.length === 0) return
   const message: ExtensionMessage = {
     type: 'PREFETCH_FILES',
@@ -631,7 +632,7 @@ async function publishSelectedRosterStudent(
   if (options.seq != null && options.seq !== rosterSelectSeq) return
 
   if (prefetchEnabled && primary) {
-    const siblingFiles = files.filter((f) => f.url !== primary.url)
+    const siblingFiles = siblingPrefetchFiles(files, primary.url)
     const windowSize = settingsCache?.prefetchWindow ?? 5
     const neighborFiles = aheadPrefetchFiles(students, userid, windowSize)
     const prefetch = [...siblingFiles, ...neighborFiles]

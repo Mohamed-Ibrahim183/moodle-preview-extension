@@ -12,6 +12,8 @@ import {
   isValidQuickGradeValue,
   aheadPrefetchFiles,
   neighborPrefetchFiles,
+  MAX_SIBLING_PREFETCH,
+  siblingPrefetchFiles,
   displayStudentIdnumber,
   parseIdentityFromFullnameText,
   saveQuickGrade,
@@ -385,6 +387,29 @@ describe('neighborPrefetchFiles', () => {
       'a.pdf',
       'c.pdf',
     ])
+  })
+})
+
+describe('siblingPrefetchFiles', () => {
+  const files = [
+    { url: 'https://m/primary.pdf', filename: 'primary.pdf' },
+    { url: 'https://m/a.pdf', filename: 'a.pdf' },
+    { url: 'https://m/b.pdf', filename: 'b.pdf' },
+    { url: 'https://m/c.pdf', filename: 'c.pdf' },
+    { url: 'https://m/d.pdf', filename: 'd.pdf' },
+    { url: 'https://m/e.pdf', filename: 'e.pdf' },
+  ]
+
+  it(`excludes the active file and caps at ${MAX_SIBLING_PREFETCH}`, () => {
+    expect(
+      siblingPrefetchFiles(files, 'https://m/primary.pdf').map((f) => f.filename),
+    ).toEqual(['a.pdf', 'b.pdf', 'c.pdf'])
+  })
+
+  it('returns all siblings when under the cap', () => {
+    expect(
+      siblingPrefetchFiles(files.slice(0, 3), 'https://m/primary.pdf').map((f) => f.filename),
+    ).toEqual(['a.pdf', 'b.pdf'])
   })
 })
 
