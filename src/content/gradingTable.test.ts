@@ -389,19 +389,43 @@ describe('neighborPrefetchFiles', () => {
 })
 
 describe('aheadPrefetchFiles', () => {
-  it('returns only next N primary files ahead', () => {
+  it('returns all files for the next N students ahead', () => {
     const students: RosterStudent[] = [
       { userid: '1', name: 'A', files: [{ url: 'https://m/a.pdf', filename: 'a.pdf' }] },
-      { userid: '2', name: 'B', files: [{ url: 'https://m/b.pdf', filename: 'b.pdf' }] },
-      { userid: '3', name: 'C', files: [{ url: 'https://m/c.pdf', filename: 'c.pdf' }] },
+      {
+        userid: '2',
+        name: 'B',
+        files: [
+          { url: 'https://m/b.pdf', filename: 'b.pdf' },
+          { url: 'https://m/b.txt', filename: 'b.txt' },
+        ],
+      },
+      {
+        userid: '3',
+        name: 'C',
+        files: [
+          { url: 'https://m/c.pdf', filename: 'c.pdf' },
+          { url: 'https://m/shared.txt', filename: 'shared.txt' },
+        ],
+      },
       { userid: '4', name: 'D', files: [{ url: 'https://m/d.pdf', filename: 'd.pdf' }] },
+      {
+        userid: '5',
+        name: 'E',
+        files: [{ url: 'https://m/shared.txt', filename: 'shared.txt' }],
+      },
     ]
     expect(aheadPrefetchFiles(students, '1', 2).map((f) => f.filename)).toEqual([
       'b.pdf',
+      'b.txt',
       'c.pdf',
+      'shared.txt',
     ])
-    expect(aheadPrefetchFiles(students, '3', 5).map((f) => f.filename)).toEqual(['d.pdf'])
-    expect(aheadPrefetchFiles(students, '4', 3)).toEqual([])
+    expect(aheadPrefetchFiles(students, '3', 5).map((f) => f.filename)).toEqual([
+      'd.pdf',
+      'shared.txt',
+    ])
+    expect(aheadPrefetchFiles(students, '5', 3)).toEqual([])
   })
 })
 

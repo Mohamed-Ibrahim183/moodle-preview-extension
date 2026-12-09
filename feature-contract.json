@@ -1,65 +1,49 @@
 {
   "schema_version": "1.1",
-  "id": "grade-comment-presets",
+  "id": "sb3-scratch-stage-player",
   "source": "standalone",
-  "depends_on": [],
-  "risk": "low",
+  "depends_on": ["sb3-scratch-preview"],
+  "risk": "high",
   "affected_layers": ["api", "ui"],
   "acceptance_criteria": [
-    "Options has a Grade presets section to add/edit/remove named presets with percent-of-max (0–100) and optional feedback comment",
-    "Presets persist in chrome.storage.sync via UserSettings.presets",
-    "Side panel grade area lists presets; clicking one converts percent×student.gradeMax to an absolute grade string, fills grade + feedback comment, saves using the current grading mode, and advances to the next student (same advance semantics as Full + Next / Save locally)",
-    "If gradeMax is missing, applying a preset fails with a clear status message and does not save",
-    "Empty comment presets are allowed; name is required; percent is clamped 0–100; whitespace-only comments normalize to empty"
+    ".sb3 preview shows a playable Scratch stage via TurboWarp Scaffolding in an MV3 sandbox page",
+    "Green flag / Stop controls work; project bytes stay local (no upload)",
+    "Existing sprite/costume inspector remains below the stage",
+    "Main extension_pages CSP is unchanged (no unsafe-eval on side panel)",
+    "npm test and npm run build pass"
   ],
-  "requirement_ids": [],
-  "project_constraints_ref": "",
-  "feature": "Named grade/comment presets stored as percent of max; apply fills, saves, and advances to next student.",
+  "feature": "Playable Scratch stage for .sb3 using sandboxed TurboWarp Scaffolding.",
   "stack_detected": {
     "language": "TypeScript",
-    "ui": "Chrome extension Options + side panel (vanilla DOM)",
-    "api": "chrome.storage.sync UserSettings",
-    "test_command": "npm test"
+    "ui": "Chrome extension side panel + MV3 sandbox page",
+    "api": "@turbowarp/scaffolding@0.4.0 + postMessage protocol",
+    "test_command": "npm test",
+    "build_command": "npm run build"
   },
-  "api": {
-    "endpoints": [],
-    "data": {
-      "GradePreset": "{ id: string, name: string, percent: number, comment: string }",
-      "UserSettings.presets": "GradePreset[] (default [])",
-      "gradeFromPercent": "percent of max → absolute grade string"
-    }
-  },
-  "ui": {
-    "surfaces": ["options Grade presets card", "sidepanel #gradePresets"],
-    "behavior": ["CRUD in Options", "apply = fill + save + next"]
-  },
-  "tests": {
-    "must_pass": ["normalizeSettings presets", "gradeFromPercent", "npm test"],
-    "command": "npm test"
-  },
-  "out_of_scope": ["Absolute-grade presets", "Apply without save"],
-  "done_when": "testing specialist ran test_command and it passed",
   "delivery": {
     "status": "complete",
-    "specialists_run": ["backend", "frontend", "testing", "ecc-typescript-reviewer"],
+    "specialists_run": [],
     "tests": {
-      "command": "npm test",
+      "command": "npm test && npm run build",
       "result": "PASS",
-      "notes": "170+ tests; build green after whitespace-comment fix"
+      "notes": "189 tests; sandbox page uses classic scripts under sb3-player/ + public/scaffolding"
     },
     "files_changed": [
       "feature-contract.json",
-      "src/lib/types.ts",
-      "src/lib/settings.ts",
-      "src/lib/settings.test.ts",
-      "src/lib/gradePresets.ts",
-      "src/lib/gradePresets.test.ts",
-      "src/options/index.html",
-      "src/options/main.ts",
-      "src/options/styles.css",
-      "src/sidepanel/index.html",
-      "src/sidepanel/main.ts",
-      "src/sidepanel/styles.css"
+      "manifest.config.ts",
+      "vite.config.ts",
+      "package.json",
+      "scripts/sync-scaffolding.mjs",
+      "sb3-player/sandbox.html",
+      "sb3-player/player.js",
+      "public/scaffolding/*",
+      "public/sb3-player/player.js",
+      "src/preview/sb3.ts",
+      "src/preview/sb3-player/host.ts",
+      "src/preview/sb3-player/protocol.ts",
+      "src/preview/sb3-player/protocol.test.ts",
+      "src/sidepanel/styles.css",
+      "AGENTS.md"
     ]
   }
 }

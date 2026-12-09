@@ -4,7 +4,13 @@
   "description": "Preview Moodle assignment submissions (images, PDF, Word, Excel, ZIP/RAR, CSV, text) in a side panel while grading—no manual download.",
   "version": "1.3.1",
   "content_security_policy": {
-    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self';"
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self';",
+    "sandbox": "sandbox allow-scripts allow-forms allow-popups allow-modals; script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval' blob: data:; worker-src 'self' blob: data:; child-src 'self' blob: data:;"
+  },
+  "sandbox": {
+    "pages": [
+      "sb3-player/sandbox.html"
+    ]
   },
   "action": {
     "default_title": "Moodle Submission Preview",
@@ -43,7 +49,7 @@
   "content_scripts": [
     {
       "js": [
-        "assets/grading.ts-loader-h8vTSyQ8.js"
+        "assets/grading.ts-loader-BPAP8VcT.js"
       ],
       "matches": [
         "http://*/*",
@@ -60,10 +66,10 @@
       ],
       "resources": [
         "assets/host-C3FY58TY.js",
-        "assets/gradingTable-Bqpw5D_o.js",
-        "assets/settings-5TCl0izD.js",
-        "assets/mime-B8uxZHr3.js",
-        "assets/grading.ts-CMkjVcl2.js"
+        "assets/gradingTable-BmN111Y-.js",
+        "assets/settings-CZ45iJgy.js",
+        "assets/mime-Cjqu88SL.js",
+        "assets/grading.ts-BL8KaoBB.js"
       ],
       "use_dynamic_url": false
     }

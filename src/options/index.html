@@ -71,7 +71,7 @@
         <label for="prefetchWindow">Prefetch window</label>
         <input id="prefetchWindow" type="number" min="1" max="20" step="1" />
         <p class="msp-help">
-          How many students ahead to prefetch files (bulk/local grading). Default 5.
+          How many students ahead to prefetch all submission files for. Default 5.
         </p>
 
         <label class="msp-check">
@@ -80,6 +80,16 @@
             <strong>Dual pane</strong>
             <span class="msp-help">
               Show a split preview. Alt-click or right-click a file chip for the second pane.
+            </span>
+          </span>
+        </label>
+
+        <label class="msp-check">
+          <input id="showFileMetadata" type="checkbox" />
+          <span>
+            <strong>Show file metadata</strong>
+            <span class="msp-help">
+              Show richer file details like size, kind, and content type in the side panel.
             </span>
           </span>
         </label>
@@ -141,6 +151,7 @@
           <option value="image">Image</option>
           <option value="video">Video</option>
           <option value="audio">Audio</option>
+          <option value="sb3">Scratch project (.sb3)</option>
           <option value="archive">ZIP/RAR archive</option>
           <option value="ipynb">Jupyter notebook</option>
           <option value="text">Text/code</option>
@@ -167,10 +178,10 @@
         </ol>
         <p>
           Supported: images, video (.mp4/.webm/.mov), audio (.mp3/.wav/.m4a), PDF, Word (.docx),
-          PowerPoint (.pptx/.pptm/.ppsx), Excel, CSV/TSV, ZIP/RAR (file tree), Jupyter notebooks
-          (.ipynb), and common text/code files. Legacy .doc/.ppt are not previewable. Feedback comments
-          save to Moodle with the grade when you click Save (a local draft may still cache between
-          student switches).
+          PowerPoint (.pptx/.pptm/.ppsx), Scratch (.sb3), Excel, CSV/TSV, ZIP/RAR (file tree),
+          Jupyter notebooks (.ipynb), and common text/code files. Legacy .doc/.ppt are not
+          previewable. Feedback comments save to Moodle with the grade when you click Save (a local
+          draft may still cache between student switches).
         </p>
       </section>
     </main>

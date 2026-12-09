@@ -25,7 +25,8 @@ import {
 } from './lib/types'
 
 const LINK_CHECK_TIMEOUT_MS = 5000
-const MAX_TRACKED_CACHE_KEYS = MAX_PREFETCH_WINDOW + 8
+/** Soft ceiling for tracked cache-status keys (status broadcast), not a prefetch intake cap. */
+const MAX_TRACKED_CACHE_KEYS = MAX_PREFETCH_WINDOW * 40 + 8
 
 let lastStudentKey: string | undefined
 let lastPreviewSeq = 0
@@ -165,7 +166,9 @@ async function handleMessage(
       if (message.studentKey && lastStudentKey && message.studentKey !== lastStudentKey) {
         return { ok: true }
       }
-      const files = sanitizeFiles(message.files).slice(0, MAX_PREFETCH_WINDOW + 3)
+      // Accept the full requested set so multi-file students in the prefetch window
+      // can all reach Cached; sanitizeFiles already dedupes/validates.
+      const files = sanitizeFiles(message.files)
       for (const file of files) {
         try {
           await assertAllowedSubmissionUrl(file.url)

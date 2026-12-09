@@ -7,6 +7,7 @@ const PDF_EXT = new Set(['pdf'])
 const CSV_EXT = new Set(['csv', 'tsv'])
 const XLSX_EXT = new Set(['xlsx', 'xls', 'xlsm', 'ods'])
 const DOCX_EXT = new Set(['docx'])
+const SB3_EXT = new Set(['sb3'])
 const ARCHIVE_EXT = new Set(['zip', 'rar', '7z'])
 const PPTX_EXT = new Set(['pptx', 'pptm', 'ppsx'])
 
@@ -437,6 +438,13 @@ export function detectPreviewKind(
     return 'pptx'
   }
   if (
+    mime === 'application/x.scratch.sb3' ||
+    mime === 'application/vnd.scratch.sb3' ||
+    SB3_EXT.has(ext)
+  ) {
+    return 'sb3'
+  }
+  if (
     mime === 'application/zip' ||
     mime === 'application/x-zip-compressed' ||
     mime === 'multipart/x-zip' ||
@@ -481,6 +489,7 @@ export function detectPreviewKind(
   if (CSV_EXT.has(ext)) return 'csv'
   if (XLSX_EXT.has(ext)) return 'xlsx'
   if (DOCX_EXT.has(ext)) return 'docx'
+  if (SB3_EXT.has(ext)) return 'sb3'
   if (PPTX_EXT.has(ext)) return 'pptx'
   if (ARCHIVE_EXT.has(ext)) return 'archive'
   if (IPYNB_EXT.has(ext)) return 'ipynb'

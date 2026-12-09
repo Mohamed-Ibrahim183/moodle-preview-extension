@@ -12,4 +12,6 @@ export default defineConfig({
       },
     },
   },
+  // Scaffolding + sb3-player sandbox live under public/ (classic scripts; no Vite rewrite).
+  publicDir: 'public',
 })

@@ -49,9 +49,9 @@ describe('pendingGrades', () => {
   })
 
   it('remembers grading mode per cmid', async () => {
-    expect(await getGradingModeForCmid('12')).toBe('oneByOne')
-    await setGradingModeForCmid('12', 'bulkLocal')
     expect(await getGradingModeForCmid('12')).toBe('bulkLocal')
-    expect(await getGradingModeForCmid(undefined)).toBe('oneByOne')
+    await setGradingModeForCmid('12', 'oneByOne')
+    expect(await getGradingModeForCmid('12')).toBe('oneByOne')
+    expect(await getGradingModeForCmid(undefined)).toBe('bulkLocal')
   })
 })

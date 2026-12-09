@@ -27,6 +27,8 @@ export function kindScore(kind: PreviewKind): number {
       return 32
     case 'csv':
       return 30
+    case 'sb3':
+      return 29
     case 'archive':
       return 28
     case 'ipynb':

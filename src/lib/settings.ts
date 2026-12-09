@@ -17,6 +17,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   prefetchWindow: DEFAULT_PREFETCH_WINDOW,
   pdfMaxPages: DEFAULT_PDF_MAX_PAGES,
   dualPane: false,
+  showFileMetadata: false,
   presets: [],
   assignmentPrefs: {},
 }
@@ -59,6 +60,10 @@ export function normalizeSettings(stored?: Partial<UserSettings> | null): UserSe
     prefetchWindow,
     pdfMaxPages,
     dualPane: typeof stored?.dualPane === 'boolean' ? stored.dualPane : DEFAULT_SETTINGS.dualPane,
+    showFileMetadata:
+      typeof stored?.showFileMetadata === 'boolean'
+        ? stored.showFileMetadata
+        : DEFAULT_SETTINGS.showFileMetadata,
     presets: normalizePresets(stored?.presets),
     assignmentPrefs,
   }

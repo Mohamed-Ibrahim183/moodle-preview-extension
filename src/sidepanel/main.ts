@@ -110,14 +110,31 @@ let currentCmid: string | undefined
 let currentStudentKey: string | undefined
 let currentStudentLabel: string | undefined
 let currentUserid: string | undefined
+let noMoreSubmissionsUserid: string | undefined
 let currentOrigin = ''
 let currentRender: RenderResult | undefined
 let themePref: ThemePreference = 'system'
 let autoPreviewEnabled = false
 let dualPane = false
+let showFileMetadata = false
 let pdfMaxPages = 40
 let submissionFiles: SubmissionFile[] = []
 let secondaryUrl = ''
+let currentFileMeta:
+  | {
+      kind: PreviewKind
+      byteLength: number
+      contentType: string | null
+    }
+  | undefined
+const knownFileMetaByUrl = new Map<
+  string,
+  {
+    kind: PreviewKind
+    byteLength: number
+    contentType: string | null
+  }
+>()
 /** Bumps on every preview request so older in-flight loads cannot paint. */
 let renderGeneration = 0
 let secondaryGeneration = 0
@@ -132,12 +149,12 @@ let rosterStudents: RosterStudent[] = []
 let rosterSelectedUserid: string | undefined
 let savingGrade = false
 let sendingBulk = false
-let gradingMode: GradingMode = 'oneByOne'
+let gradingMode: GradingMode = 'bulkLocal'
 let gradePresets: GradePreset[] = []
 /** Pending grades for the current origin+cmid, keyed by userid. */
 let pendingByUserid = new Map<string, PendingGrade>()
-let rosterReadyPrimaryCacheKeys = new Set<string>()
-let rosterPendingPrimaryCacheKeys = new Set<string>()
+let rosterReadyCacheKeys = new Set<string>()
+let rosterPendingCacheKeys = new Set<string>()
 let rosterPrefetchPollTimer: number | undefined
 let rosterPrefetchPollIntervalMs = 0
 let rosterCacheStatusRequestToken = 0
@@ -298,6 +315,7 @@ async function boot(): Promise<void> {
   themePref = settings.theme
   autoPreviewEnabled = settings.autoPreview
   dualPane = settings.dualPane
+  showFileMetadata = settings.showFileMetadata
   pdfMaxPages = settings.pdfMaxPages
   gradePresets = settings.presets
   applyTheme(themePref)
@@ -338,6 +356,7 @@ async function boot(): Promise<void> {
             theme?: ThemePreference
             autoPreview?: boolean
             dualPane?: boolean
+            showFileMetadata?: boolean
             pdfMaxPages?: number
             presets?: GradePreset[]
           }
@@ -354,6 +373,11 @@ async function boot(): Promise<void> {
       if (typeof next?.dualPane === 'boolean') {
         dualPane = next.dualPane
         updateSplitUi()
+      }
+      if (typeof next?.showFileMetadata === 'boolean') {
+        showFileMetadata = next.showFileMetadata
+        refreshDisplayedFileMeta()
+        renderFileStrip(currentUrl)
       }
       if (typeof next?.pdfMaxPages === 'number') {
         pdfMaxPages = next.pdfMaxPages
@@ -455,6 +479,14 @@ async function loadSubmissionList(): Promise<void> {
   const list = result[STORAGE_KEYS.submissionList] as SubmissionListState | undefined
   if (!list?.files) return
 
+  if (
+    noMoreSubmissionsUserid &&
+    list.userid === noMoreSubmissionsUserid &&
+    nextRosterUserid(noMoreSubmissionsUserid) == null
+  ) {
+    return
+  }
+
   // Ignore stale publishes for a different student (common race while switching).
   const listForCurrentStudent = shouldApplyForSelectedStudent(
     { studentKey: currentStudentKey, userid: currentUserid },
@@ -537,10 +569,18 @@ function renderFileStrip(activeUrl: string): void {
     const mainBtn = document.createElement('button')
     mainBtn.type = 'button'
     mainBtn.className = 'msp-file-chip-main'
-    mainBtn.innerHTML = `<span class="msp-file-chip-name">${escapeHtml(file.filename)}</span><span class="msp-file-chip-ext">${escapeHtml(ext)}</span>`
+    const metadataLabel = showFileMetadata ? metadataLabelForFile(file) : ''
+    mainBtn.innerHTML =
+      `<span class="msp-file-chip-name">${escapeHtml(file.filename)}</span>` +
+      `<span class="msp-file-chip-ext">${escapeHtml(ext)}</span>` +
+      (metadataLabel
+        ? `<span class="msp-file-chip-ext">${escapeHtml(metadataLabel)}</span>`
+        : '')
     mainBtn.title = dualPane
       ? 'Click: primary pane · Alt+click: secondary pane'
-      : file.filename
+      : metadataLabel
+        ? `${file.filename} · ${metadataLabel}`
+        : file.filename
     mainBtn.addEventListener('click', (event) => {
       if (dualPane && event.altKey) {
         void renderFileInto(file.url, file.filename, makeCacheKey(file.url), 'secondary')
@@ -582,6 +622,7 @@ async function navigateFile(delta: number): Promise<void> {
 }
 
 async function requestQueuePreview(file: SubmissionFile): Promise<void> {
+  noMoreSubmissionsUserid = undefined
   const message: ExtensionMessage = {
     type: 'PREVIEW_FILE',
     file,
@@ -602,6 +643,14 @@ async function loadPendingPreview(): Promise<void> {
   const result = await chrome.storage.session.get(STORAGE_KEYS.pendingPreview)
   const pending = result[STORAGE_KEYS.pendingPreview] as PendingPreview | undefined
   if (!pending?.file?.url) return
+
+  if (
+    noMoreSubmissionsUserid &&
+    pending.userid === noMoreSubmissionsUserid &&
+    nextRosterUserid(noMoreSubmissionsUserid) == null
+  ) {
+    return
+  }
 
   // Never paint the previous student's file after a roster switch.
   if (
@@ -687,6 +736,7 @@ async function renderFileInto(
     cleanupCurrent = undefined
     currentRender = undefined
     currentUrl = url
+    currentFileMeta = undefined
   } else {
     cleanupSecondary?.()
     cleanupSecondary = undefined
@@ -726,8 +776,15 @@ async function renderFileInto(
     if (!isCurrent()) return
 
     if (isPrimary) {
+      currentFileMeta = {
+        kind: fetched.kind,
+        byteLength: fetched.byteLength,
+        contentType: fetched.contentType,
+      }
+      knownFileMetaByUrl.set(url, currentFileMeta)
       fileNameEl.textContent = fetched.filename
-      fileKindEl.textContent = kindLabel(fetched.kind, fetched.byteLength)
+      refreshDisplayedFileMeta()
+      renderFileStrip(url)
     }
 
     if (fetched.kind === 'unsupported') {
@@ -1089,7 +1146,7 @@ function showUnsupported(
       'Legacy PowerPoint .ppt is not supported (in-panel preview needs .pptx / .pptm / .ppsx). Open the file in Moodle, or ask the student to resubmit in a modern format.'
   } else {
     body.textContent =
-      'Supported: images, video (.mp4/.webm/.mov), audio (.mp3/.wav/.m4a), PDF, Word (.docx), PowerPoint (.pptx/.pptm/.ppsx), Excel, CSV, ZIP/RAR archives, Jupyter notebooks (.ipynb), and text/code.'
+      'Supported: images, video (.mp4/.webm/.mov), audio (.mp3/.wav/.m4a), PDF, Word (.docx), PowerPoint (.pptx/.pptm/.ppsx), Scratch (.sb3), Excel, CSV, ZIP/RAR archives, Jupyter notebooks (.ipynb), and text/code.'
   }
 
   const openBtn = document.createElement('button')
@@ -1121,6 +1178,8 @@ function kindLabel(kind: PreviewKind, bytes: number): string {
       return `Spreadsheet · ${size}`
     case 'docx':
       return `Word · ${size}`
+    case 'sb3':
+      return `Scratch · ${size}`
     case 'pptx':
       return `PowerPoint · ${size}`
     case 'archive':
@@ -1136,6 +1195,67 @@ function kindLabel(kind: PreviewKind, bytes: number): string {
       return String(_exhaustive)
     }
   }
+}
+
+function kindDisplayName(kind: PreviewKind): string {
+  switch (kind) {
+    case 'image':
+      return 'Image'
+    case 'video':
+      return 'Video'
+    case 'audio':
+      return 'Audio'
+    case 'pdf':
+      return 'PDF'
+    case 'csv':
+      return 'CSV'
+    case 'xlsx':
+      return 'Spreadsheet'
+    case 'docx':
+      return 'Word'
+    case 'sb3':
+      return 'Scratch'
+    case 'pptx':
+      return 'PowerPoint'
+    case 'archive':
+      return 'Archive'
+    case 'ipynb':
+      return 'Notebook'
+    case 'text':
+      return 'Text'
+    case 'unsupported':
+      return 'Unsupported'
+    default: {
+      const _exhaustive: never = kind
+      return String(_exhaustive)
+    }
+  }
+}
+
+function metadataLabelForFile(file: SubmissionFile): string {
+  const known = knownFileMetaByUrl.get(file.url)
+  if (!known) return ''
+  return formatBytes(known.byteLength)
+}
+
+function fileMetaSummary(meta: {
+  kind: PreviewKind
+  byteLength: number
+  contentType: string | null
+}): string {
+  const parts = [kindDisplayName(meta.kind), formatBytes(meta.byteLength)]
+  const contentType = meta.contentType?.split(';')[0]?.trim()
+  if (contentType) parts.push(contentType)
+  return parts.join(' · ')
+}
+
+function refreshDisplayedFileMeta(): void {
+  if (!currentUrl) return
+  const metaForCurrent = currentFileMeta ?? knownFileMetaByUrl.get(currentUrl)
+  if (!metaForCurrent) return
+  fileKindEl.textContent = showFileMetadata
+    ? fileMetaSummary(metaForCurrent)
+    : kindLabel(metaForCurrent.kind, metaForCurrent.byteLength)
 }
 
 function selectedRosterStudent(): RosterStudent | undefined {
@@ -1472,12 +1592,27 @@ async function loadGradingRoster(): Promise<void> {
   await refreshPrefetchFlags()
 }
 
-function getRosterPrimaryCacheKeys(students: RosterStudent[] = rosterStudents): string[] {
+function getStudentCacheKeys(student: RosterStudent): string[] {
   const keys: string[] = []
+  const seen = new Set<string>()
+  for (const file of student.files) {
+    if (!file?.url) continue
+    const cacheKey = makeCacheKey(file.url)
+    if (seen.has(cacheKey)) continue
+    seen.add(cacheKey)
+    keys.push(cacheKey)
+  }
+  return keys
+}
+
+function getRosterFileCacheKeys(students: RosterStudent[] = rosterStudents): string[] {
+  const keys: string[] = []
+  const seen = new Set<string>()
   for (const student of students) {
-    const primaryUrl = student.files[0]?.url
-    if (student.files.length > 0 && primaryUrl) {
-      keys.push(makeCacheKey(primaryUrl))
+    for (const cacheKey of getStudentCacheKeys(student)) {
+      if (seen.has(cacheKey)) continue
+      seen.add(cacheKey)
+      keys.push(cacheKey)
     }
   }
   return keys
@@ -1492,22 +1627,22 @@ function setsEqual(left: Set<string>, right: Set<string>): boolean {
 }
 
 function clearRosterPrefetchFlags(): void {
-  rosterReadyPrimaryCacheKeys = new Set()
-  rosterPendingPrimaryCacheKeys = new Set()
+  rosterReadyCacheKeys = new Set()
+  rosterPendingCacheKeys = new Set()
 }
 
 function updateRosterPrefetchFlags(ready: Set<string>, pending: Set<string>): void {
-  let changed = !setsEqual(rosterReadyPrimaryCacheKeys, ready)
-  changed = !setsEqual(rosterPendingPrimaryCacheKeys, pending) || changed
-  rosterReadyPrimaryCacheKeys = ready
-  rosterPendingPrimaryCacheKeys = pending
+  let changed = !setsEqual(rosterReadyCacheKeys, ready)
+  changed = !setsEqual(rosterPendingCacheKeys, pending) || changed
+  rosterReadyCacheKeys = ready
+  rosterPendingCacheKeys = pending
   if (changed) renderRosterList()
   else syncRosterPrefetchPolling()
 }
 
-/** Apply SW push without a round-trip; only roster primary keys affect badges. */
+/** Apply SW push without a round-trip; roster badges reflect all files on the current page. */
 function applyPrefetchStatusFromPayload(readyKeys: string[], pendingKeys: string[]): void {
-  const rosterKeys = new Set(getRosterPrimaryCacheKeys())
+  const rosterKeys = new Set(getRosterFileCacheKeys())
   if (rosterKeys.size === 0) {
     stopRosterPrefetchPolling()
     updateRosterPrefetchFlags(new Set(), new Set())
@@ -1532,11 +1667,11 @@ function stopRosterPrefetchPolling(): void {
  */
 function syncRosterPrefetchPolling(): void {
   const rosterVisible = rosterStudents.length > 0 && !rosterPanel.hidden
-  if (!rosterVisible || getRosterPrimaryCacheKeys().length === 0) {
+  if (!rosterVisible || getRosterFileCacheKeys().length === 0) {
     stopRosterPrefetchPolling()
     return
   }
-  const intervalMs = rosterPendingPrimaryCacheKeys.size > 0 ? 1000 : 5000
+  const intervalMs = rosterPendingCacheKeys.size > 0 ? 1000 : 5000
   if (rosterPrefetchPollTimer != null && rosterPrefetchPollIntervalMs === intervalMs) {
     return
   }
@@ -1548,7 +1683,7 @@ function syncRosterPrefetchPolling(): void {
 }
 
 async function refreshPrefetchFlags(): Promise<void> {
-  const cacheKeys = getRosterPrimaryCacheKeys()
+  const cacheKeys = getRosterFileCacheKeys()
   if (cacheKeys.length === 0) {
     stopRosterPrefetchPolling()
     updateRosterPrefetchFlags(new Set(), new Set())
@@ -1567,7 +1702,7 @@ async function refreshPrefetchFlags(): Promise<void> {
     } satisfies ExtensionMessage)) as ExtensionResponse | undefined
 
     if (requestToken !== rosterCacheStatusRequestToken) return
-    if (requestSignature !== getRosterPrimaryCacheKeys().join('\n')) return
+    if (requestSignature !== getRosterFileCacheKeys().join('\n')) return
     if (!response?.ok) return
 
     const ready = new Set((response.ready ?? []).filter((key) => rosterKeys.has(key)))
@@ -1626,17 +1761,18 @@ function renderRosterList(): void {
     nameText.className = 'msp-roster-row-name-text'
     nameText.textContent = rosterDisplayName(student)
     name.appendChild(nameText)
-    const primaryUrl = student.files[0]?.url
-    if (student.files.length > 0 && primaryUrl) {
-      const cacheKey = makeCacheKey(primaryUrl)
-      if (rosterReadyPrimaryCacheKeys.has(cacheKey)) {
+    const studentCacheKeys = getStudentCacheKeys(student)
+    if (studentCacheKeys.length > 0) {
+      const allReady = studentCacheKeys.every((cacheKey) => rosterReadyCacheKeys.has(cacheKey))
+      const anyPending = studentCacheKeys.some((cacheKey) => rosterPendingCacheKeys.has(cacheKey))
+      if (allReady) {
         const badge = document.createElement('span')
         badge.className = 'msp-roster-row-prefetched'
         badge.textContent = 'Cached'
         badge.title = 'Prefetched'
         badge.setAttribute('aria-label', 'Prefetched')
         name.appendChild(badge)
-      } else if (rosterPendingPrimaryCacheKeys.has(cacheKey)) {
+      } else if (anyPending) {
         const badge = document.createElement('span')
         badge.className = 'msp-roster-row-prefetched msp-roster-row-prefetching'
         badge.textContent = 'Caching'
@@ -1701,11 +1837,14 @@ function clearPreviewForStudentSwitch(
   submissionFiles = []
   currentUrl = ''
   secondaryUrl = ''
+  currentFileMeta = undefined
   lastPreviewKey = ''
   fileStrip.hidden = true
   fileStripList.replaceChildren()
   meta.hidden = true
   toolbar.hidden = true
+  fileNameEl.textContent = ''
+  fileKindEl.textContent = ''
   previewRoot.replaceChildren()
   const waiting = document.createElement('p')
   waiting.className = 'msp-empty'
@@ -1720,7 +1859,14 @@ function clearPreviewForStudentSwitch(
   }
 }
 
+function showNoMoreSubmissions(): void {
+  noMoreSubmissionsUserid = rosterSelectedUserid ?? currentUserid
+  clearPreviewForStudentSwitch('No more submissions on this page.')
+  statusLine.textContent = 'No more submissions on this page.'
+}
+
 async function selectRosterStudent(userid: string): Promise<void> {
+  noMoreSubmissionsUserid = undefined
   const selectGen = ++rosterSelectGeneration
   const previousUserid = rosterSelectedUserid ?? currentUserid
   rosterSelectedUserid = userid
@@ -1842,7 +1988,7 @@ async function saveQuickGradeFromPanel(options?: {
         // Advance after local save so bulk grading stays continuous.
         await selectRosterStudent(nextUserid)
       } else {
-        statusLine.textContent = 'Saved locally · last student on this page'
+        showNoMoreSubmissions()
       }
       return true
     } catch (error) {
@@ -1933,7 +2079,7 @@ async function fullMarkAndNext(): Promise<void> {
 
   // Bulk mode: Save locally already advances to the next student.
   if (gradingMode === 'oneByOne' && !nextUserid) {
-    statusLine.textContent = 'Full mark saved · last student on this page'
+    showNoMoreSubmissions()
   }
 }
 
@@ -2039,9 +2185,11 @@ async function applyGradePreset(preset: GradePreset): Promise<void> {
   if (!saved) return
 
   if (gradingMode === 'oneByOne') {
-    statusLine.textContent = nextUserid
-      ? 'Preset saved - opening next student...'
-      : 'Preset saved - last student on this page'
+    if (nextUserid) {
+      statusLine.textContent = 'Preset saved - opening next student...'
+    } else {
+      showNoMoreSubmissions()
+    }
   }
 }
 

@@ -255,6 +255,9 @@ function mimeForPreview(
       'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
     )
   }
+  if (kind === 'sb3') {
+    return header || 'application/x.scratch.sb3'
+  }
   if (kind === 'pptx') {
     return (
       header ||

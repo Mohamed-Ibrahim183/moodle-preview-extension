@@ -30,6 +30,7 @@ describe('detectPreviewKind', () => {
     expect(detectPreviewKind('marks.xlsx')).toBe('xlsx')
     expect(detectPreviewKind('legacy.xls')).toBe('xlsx')
     expect(detectPreviewKind('essay.docx')).toBe('docx')
+    expect(detectPreviewKind('studio.sb3')).toBe('sb3')
     expect(detectPreviewKind('legacy.doc')).toBe('unsupported')
     expect(detectPreviewKind('notes.txt')).toBe('text')
     expect(detectPreviewKind('main.py')).toBe('text')
@@ -59,6 +60,8 @@ describe('detectPreviewKind', () => {
     expect(detectPreviewKind('download', 'audio/mp4')).toBe('audio')
     expect(detectPreviewKind('download', 'text/plain')).toBe('text')
     expect(detectPreviewKind('download', 'application/x-ipynb+json')).toBe('ipynb')
+    expect(detectPreviewKind('download', 'application/x.scratch.sb3')).toBe('sb3')
+    expect(detectPreviewKind('project.sb3', 'application/zip')).toBe('sb3')
     expect(detectPreviewKind('download', 'application/typescript')).toBe('text')
     expect(
       detectPreviewKind(

@@ -32,6 +32,7 @@ const autoPreview = document.getElementById('autoPreview') as HTMLInputElement
 const prefetch = document.getElementById('prefetch') as HTMLInputElement
 const prefetchWindow = document.getElementById('prefetchWindow') as HTMLInputElement
 const dualPane = document.getElementById('dualPane') as HTMLInputElement
+const showFileMetadata = document.getElementById('showFileMetadata') as HTMLInputElement
 const pdfMaxPages = document.getElementById('pdfMaxPages') as HTMLInputElement
 const themeSelect = document.getElementById('themeSelect') as HTMLSelectElement
 const assignCmid = document.getElementById('assignCmid') as HTMLInputElement
@@ -51,6 +52,7 @@ async function boot(): Promise<void> {
   prefetch.checked = settings.prefetch
   prefetchWindow.value = String(settings.prefetchWindow)
   dualPane.checked = settings.dualPane
+  showFileMetadata.checked = settings.showFileMetadata
   pdfMaxPages.value = String(settings.pdfMaxPages)
   themeSelect.value = settings.theme
   presets = settings.presets
@@ -92,6 +94,10 @@ async function boot(): Promise<void> {
 
   dualPane.addEventListener('change', () => {
     void saveSettings({ dualPane: dualPane.checked })
+  })
+
+  showFileMetadata.addEventListener('change', () => {
+    void saveSettings({ showFileMetadata: showFileMetadata.checked })
   })
 
   pdfMaxPages.addEventListener('change', () => {

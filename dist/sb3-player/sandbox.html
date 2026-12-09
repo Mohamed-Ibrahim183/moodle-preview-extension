@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Scratch stage</title>
+    <style>html,body{color:#eee;background:#111;width:100%;height:100%;margin:0;font:13px/1.4 system-ui,sans-serif;overflow:hidden}#status{color:#9aa3b2;margin:0;padding:8px 10px}#status[data-tone=bad]{color:#f87171}#stage{width:100%;height:calc(100% - 32px);min-height:180px}</style>
+  </head>
+  <body>
+    <p id="status">Loading Scratch runtime…</p>
+    <div id="stage" aria-label="Scratch stage"></div>
+    <!-- Classic scripts only (no type=module / crossorigin) for MV3 sandbox CSP. -->
+    <script src="/scaffolding/scaffolding-min.js"></script>
+    <script src="/sb3-player/player.js"></script>
+  </body>
+</html>

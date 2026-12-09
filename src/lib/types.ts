@@ -6,6 +6,7 @@ export type PreviewKind =
   | 'csv'
   | 'xlsx'
   | 'docx'
+  | 'sb3'
   | 'text'
   | 'archive'
   | 'pptx'
@@ -58,10 +59,11 @@ export interface UserSettings {
   autoPreview: boolean
   theme: ThemePreference
   prefetch: boolean
-  /** How many students ahead to prefetch primary files (1–20). */
+  /** How many students ahead to prefetch submission files (1–20). */
   prefetchWindow: number
   pdfMaxPages: number
   dualPane: boolean
+  showFileMetadata: boolean
   presets: GradePreset[]
   assignmentPrefs: Record<string, AssignmentPref>
 }

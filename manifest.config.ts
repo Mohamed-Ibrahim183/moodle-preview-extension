@@ -8,6 +8,12 @@ export default defineManifest({
   version: '1.3.1',
   content_security_policy: {
     extension_pages: "script-src 'self' 'wasm-unsafe-eval'; object-src 'self';",
+    // Scratch/TurboWarp Scaffolding needs unsafe-eval inside the sandboxed player page only.
+    sandbox:
+      "sandbox allow-scripts allow-forms allow-popups allow-modals; script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval' blob: data:; worker-src 'self' blob: data:; child-src 'self' blob: data:;",
+  },
+  sandbox: {
+    pages: ['sb3-player/sandbox.html'],
   },
   action: {
     default_title: 'Moodle Submission Preview',

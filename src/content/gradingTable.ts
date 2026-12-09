@@ -593,7 +593,7 @@ export function neighborPrefetchFiles(
   return out
 }
 
-/** Next N students ahead on the current roster (primary file each). */
+/** Next N students ahead on the current roster (all files for each student, deduped by URL). */
 export function aheadPrefetchFiles(
   students: RosterStudent[],
   selectedUserid: string,
@@ -607,10 +607,11 @@ export function aheadPrefetchFiles(
   for (let i = index + 1; i < limit; i++) {
     const student = students[i]
     if (!student) continue
-    const primary = student.files[0]
-    if (!primary || seen.has(primary.url)) continue
-    seen.add(primary.url)
-    out.push(primary)
+    for (const file of student.files) {
+      if (!file || seen.has(file.url)) continue
+      seen.add(file.url)
+      out.push(file)
+    }
   }
   return out
 }

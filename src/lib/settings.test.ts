@@ -8,6 +8,7 @@ describe('normalizeSettings', () => {
     expect(settings.prefetch).toBe(true)
     expect(settings.prefetchWindow).toBe(5)
     expect(settings.dualPane).toBe(false)
+    expect(settings.showFileMetadata).toBe(false)
     expect(settings.pdfMaxPages).toBe(40)
     expect(settings.presets).toEqual([])
     expect(settings.assignmentPrefs).toEqual({})

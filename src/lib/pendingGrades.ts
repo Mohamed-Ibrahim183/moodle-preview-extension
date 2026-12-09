@@ -71,9 +71,9 @@ export async function loadGradingModeByCmid(): Promise<Record<string, string>> {
 export async function getGradingModeForCmid(
   cmid: string | undefined,
 ): Promise<'oneByOne' | 'bulkLocal'> {
-  if (!cmid) return 'oneByOne'
+  if (!cmid) return 'bulkLocal'
   const map = await loadGradingModeByCmid()
-  return map[cmid] === 'bulkLocal' ? 'bulkLocal' : 'oneByOne'
+  return map[cmid] === 'oneByOne' ? 'oneByOne' : 'bulkLocal'
 }
 
 export async function setGradingModeForCmid(

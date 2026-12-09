@@ -8,7 +8,9 @@
 - On View all submissions, want a side-panel roster (avatar, id, name), prefetch, and numeric grading via Moodle quickgrading Save—not grading only in Moodle’s table UI.
 - Want side-panel feedback comments saved into Moodle’s Feedback comments (quickgrading) on Save, not local-only scratch notes.
 - Want Full + Next (max grade, save, advance) and, in bulk local mode, Save locally that also advances—and the next student’s submission must actually load, not stall on the previous one.
-- Support dual grading modes: one-by-one Save to Moodle, or bulk local (Save locally → pending map → Send N to Moodle in one quickgrading submit), with mode remembered per cmid.
+- Support dual grading modes: one-by-one Save to Moodle, or bulk local (Save locally → pending map → Send N to Moodle in one quickgrading submit), with mode remembered per cmid; default for new/unset cmids is bulk local.
+- When the last student on the page is graded/advanced past, show a no-more-submissions empty state instead of leaving the last graded file open.
+- Prefetch must download all files for each ahead student before marking that student Cached; optional Show file metadata toggle for richer size/kind/content-type details.
 - After saving a grade from the panel, expect to return to the grading table automatically—do not leave the Moodle “Continue” confirmation page in the way.
 - For one-line http(s) URL text submissions, want in-preview link actions (copy / open) rather than raw text only.
 - Want Options presets for reusable grade + feedback comment pairs (named, e.g. “AI Generated” with comment and 0%).
@@ -20,8 +22,8 @@
 - Moodle host is configured in Options via optional host permissions; content scripts no-op unless the page origin matches that host.
 - Auto Preview must handle Moodle updating `userid` in the URL before the submission file links in the DOM swap.
 - Previews render in-session locally (no third-party upload); PDF uses PDF.js in the side panel rather than unreliable `<embed>` PDF viewing.
-- Supported preview kinds include images, PDF, DOCX, PPTX/PPTM/PPSX (visual slideshow via `@meshesha/pptxjs`, focused keyboard so Alt+←/→ roster nav still works; text/image fallback), video (mp4/webm/mov), audio (mp3/wav/m4a), ZIP/RAR archives (file tree), CSV/TSV, XLSX/XLS, Jupyter `.ipynb` notebooks, and a broad set of text/code files. Legacy `.doc`/`.ppt` stay unsupported.
+- Supported preview kinds include images, PDF, DOCX, PPTX/PPTM/PPSX (visual slideshow via `@meshesha/pptxjs`, focused keyboard so Alt+←/→ roster nav still works; text/image fallback), Scratch `.sb3` projects (TurboWarp Scaffolding stage in an MV3 sandbox page + local project.json inspector; no upload), video (mp4/webm/mov), audio (mp3/wav/m4a), ZIP/RAR archives (file tree), CSV/TSV, XLSX/XLS, Jupyter `.ipynb` notebooks, and a broad set of text/code files. Legacy `.doc`/`.ppt` stay unsupported.
 - Side panel supports a multi-file strip, optional dual pane, Moodle-backed feedback comments (with local draft cache), sibling prefetch, multi-Moodle host profiles, student header with next/prev (`Alt+←` / `Alt+→`), per-file reviewed checkmarks, and link-submission actions for single-line http(s) text.
-- On `action=grading` (View all submissions), the extension scrapes the current table page into a roster, prefetches neighbor files (window size from settings `prefetchWindow`, default 5), and saves grades/comments by writing `quickgrade_<userid>` and `quickgrade_comments_<userid>` then clicking Moodle’s quickgrading Save.
+- On `action=grading` (View all submissions), the extension scrapes the current table page into a roster, prefetches all submission files for the next `prefetchWindow` students (default 5; Cached only when every file for that student is ready), and saves grades/comments by writing `quickgrade_<userid>` and `quickgrade_comments_<userid>` then clicking Moodle’s quickgrading Save.
 - Bulk local mode stores pending grades in `chrome.storage.local` (`pendingGrades`, keyed origin::cmid::userid) until Send applies all on-page items via `SAVE_QUICK_GRADES_BULK`.
 - After quickgrading Save, Moodle may land on `action=quickgradingresult`; the extension auto-clicks Continue and restores the selected roster student, and must never treat the grading table itself as that result page (that caused an infinite reload loop).

@@ -308,7 +308,6 @@ function maybePrefetchSiblings(links: DetectedLink[], activeUrl: string): void {
   const pref = settingsCache ? getAssignmentPref(settingsCache, detectCmid()) : undefined
   const ranked = rankSubmissionLinks(links, pref)
     .filter((link) => link.url !== activeUrl)
-    .slice(0, 3)
     .map((link) => ({ url: link.url, filename: link.filename }))
   if (ranked.length === 0) return
   const message: ExtensionMessage = {
@@ -632,7 +631,7 @@ async function publishSelectedRosterStudent(
   if (options.seq != null && options.seq !== rosterSelectSeq) return
 
   if (prefetchEnabled && primary) {
-    const siblingFiles = files.filter((f) => f.url !== primary.url).slice(0, 3)
+    const siblingFiles = files.filter((f) => f.url !== primary.url)
     const windowSize = settingsCache?.prefetchWindow ?? 5
     const neighborFiles = aheadPrefetchFiles(students, userid, windowSize)
     const prefetch = [...siblingFiles, ...neighborFiles]
