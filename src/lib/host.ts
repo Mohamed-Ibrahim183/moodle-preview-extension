@@ -6,6 +6,9 @@ export function normalizeMoodleOrigin(input: string): string {
   if (!trimmed) {
     throw new Error('Moodle URL is required')
   }
+  if (/^[a-z][a-z\d+.-]*:\/\//i.test(trimmed) && !/^https?:\/\//i.test(trimmed)) {
+    throw new Error('Moodle URL must be http or https')
+  }
   const withProtocol = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`
   const url = new URL(withProtocol)
   if (url.protocol !== 'http:' && url.protocol !== 'https:') {

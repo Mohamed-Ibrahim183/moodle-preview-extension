@@ -1,18 +1,31 @@
+import {
+  MAX_CONFIG_BYTES,
+  buildConfigExport,
+  configExportFilename,
+  describeParsedConfig,
+  parseConfigImport,
+  type ParsedConfig,
+} from '../lib/configFile'
 import { createPresetId, normalizePresets } from '../lib/gradePresets'
 import {
   createProfileId,
   ensureHostPermission,
   getHostConfig,
   normalizeMoodleOrigin,
+  originPermissionPattern,
   saveHostProfiles,
 } from '../lib/host'
+import { loadGradingModeByCmid } from '../lib/pendingGrades'
 import { applyTheme, getSettings, saveSettings } from '../lib/settings'
-import type {
-  ExtensionMessage,
-  GradePreset,
-  HostProfile,
-  PreviewKind,
-  ThemePreference,
+import {
+  STORAGE_KEYS,
+  type ExtensionMessage,
+  type GradePreset,
+  type HostConfig,
+  type HostProfile,
+  type PreviewKind,
+  type ThemePreference,
+  type UserSettings,
 } from '../lib/types'
 
 const profilesList = document.getElementById('profilesList') as HTMLElement
@@ -39,6 +52,13 @@ const assignCmid = document.getElementById('assignCmid') as HTMLInputElement
 const preferredKind = document.getElementById('preferredKind') as HTMLSelectElement
 const skipText = document.getElementById('skipText') as HTMLInputElement
 const saveAssignPref = document.getElementById('saveAssignPref') as HTMLButtonElement
+const graderNameInput = document.getElementById('graderName') as HTMLInputElement
+const exportConfigBtn = document.getElementById('exportConfigBtn') as HTMLButtonElement
+const importConfigBtn = document.getElementById('importConfigBtn') as HTMLButtonElement
+const importConfigFile = document.getElementById('importConfigFile') as HTMLInputElement
+const grantImportedRow = document.getElementById('grantImportedRow') as HTMLElement
+const grantImportedBtn = document.getElementById('grantImportedBtn') as HTMLButtonElement
+const configStatus = document.getElementById('configStatus') as HTMLParagraphElement
 
 let profiles: HostProfile[] = []
 let activeProfileId = ''
@@ -48,27 +68,33 @@ let editingPresetId = ''
 async function boot(): Promise<void> {
   const [config, settings] = await Promise.all([getHostConfig(), getSettings()])
   applyTheme(settings.theme)
-  autoPreview.checked = settings.autoPreview
-  prefetch.checked = settings.prefetch
-  prefetchWindow.value = String(settings.prefetchWindow)
-  dualPane.checked = settings.dualPane
-  showFileMetadata.checked = settings.showFileMetadata
-  pdfMaxPages.value = String(settings.pdfMaxPages)
-  themeSelect.value = settings.theme
-  presets = settings.presets
-  renderPresets()
+  renderSettings(settings)
+  renderHostConfig(config)
+  void refreshMissingPermissions()
 
-  if (config) {
-    profiles = config.profiles ?? []
-    activeProfileId = config.activeProfileId ?? profiles[0]?.id ?? ''
-    renderProfiles()
-    const active = profiles.find((p) => p.id === activeProfileId)
-    if (active) {
-      input.value = active.moodleOrigin
-      profileName.value = active.name
-      setStatus(`Active: ${active.name} (${active.moodleOrigin})`, 'ok')
-    }
-  }
+  graderNameInput.addEventListener('change', () => {
+    void saveSettings({ graderName: graderNameInput.value }).then((next) => {
+      graderNameInput.value = next.graderName
+    })
+  })
+
+  exportConfigBtn.addEventListener('click', () => {
+    void exportConfiguration()
+  })
+
+  importConfigBtn.addEventListener('click', () => {
+    importConfigFile.value = ''
+    importConfigFile.click()
+  })
+
+  importConfigFile.addEventListener('change', () => {
+    const file = importConfigFile.files?.[0]
+    if (file) void importConfiguration(file)
+  })
+
+  grantImportedBtn.addEventListener('click', () => {
+    void grantImportedPermissions()
+  })
 
   autoPreview.addEventListener('change', () => {
     void saveSettings({ autoPreview: autoPreview.checked }).then(() => {
@@ -120,6 +146,159 @@ async function boot(): Promise<void> {
   assignCmid.addEventListener('change', () => {
     void loadAssignmentPreference()
   })
+}
+
+function renderSettings(settings: UserSettings): void {
+  autoPreview.checked = settings.autoPreview
+  prefetch.checked = settings.prefetch
+  prefetchWindow.value = String(settings.prefetchWindow)
+  dualPane.checked = settings.dualPane
+  showFileMetadata.checked = settings.showFileMetadata
+  pdfMaxPages.value = String(settings.pdfMaxPages)
+  themeSelect.value = settings.theme
+  graderNameInput.value = settings.graderName
+  presets = settings.presets
+  editingPresetId = ''
+  presetForm.reset()
+  renderPresets()
+}
+
+function renderHostConfig(config: HostConfig | null): void {
+  profiles = config?.profiles ?? []
+  activeProfileId = config?.activeProfileId ?? profiles[0]?.id ?? ''
+  renderProfiles()
+  const active = profiles.find((p) => p.id === activeProfileId)
+  if (active) {
+    input.value = active.moodleOrigin
+    profileName.value = active.name
+    setStatus(`Active: ${active.name} (${active.moodleOrigin})`, 'ok')
+  }
+}
+
+async function exportConfiguration(): Promise<void> {
+  try {
+    const [settings, config, modes] = await Promise.all([
+      getSettings(),
+      getHostConfig(),
+      loadGradingModeByCmid(),
+    ])
+    const now = new Date()
+    const payload = buildConfigExport(settings, config, modes, now)
+    const blob = new Blob([`${JSON.stringify(payload, null, 2)}\n`], {
+      type: 'application/json',
+    })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = configExportFilename(now)
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    window.setTimeout(() => URL.revokeObjectURL(url), 10_000)
+    setConfigStatus(`Exported ${describeParsedConfig({
+      settings: payload.settings,
+      hostConfig: config,
+      gradingModeByCmid: payload.gradingModeByCmid,
+    })}.`, 'ok')
+  } catch (error) {
+    setConfigStatus(error instanceof Error ? error.message : 'Export failed.', 'bad')
+  }
+}
+
+async function importConfiguration(file: File): Promise<void> {
+  if (file.size > MAX_CONFIG_BYTES) {
+    setConfigStatus('This file is too large to be a configuration file.', 'bad')
+    return
+  }
+  let parsed: ParsedConfig
+  try {
+    parsed = parseConfigImport(await file.text())
+  } catch (error) {
+    setConfigStatus(error instanceof Error ? error.message : 'Could not read that file.', 'bad')
+    return
+  }
+
+  const summary = describeParsedConfig(parsed)
+  const confirmed = window.confirm(
+    `Load ${file.name}?\n\nIt contains ${summary}.\n\nThis replaces your current Moodle sites, name, presets, and preview options.`,
+  )
+  if (!confirmed) {
+    setConfigStatus('Import cancelled.', '')
+    return
+  }
+
+  try {
+    const settings = await saveSettings(parsed.settings)
+    let config = await getHostConfig()
+    if (parsed.hostConfig?.profiles?.length) {
+      config = await saveHostProfiles(
+        parsed.hostConfig.profiles,
+        parsed.hostConfig.activeProfileId ?? parsed.hostConfig.profiles[0]!.id,
+      )
+    }
+    if (Object.keys(parsed.gradingModeByCmid).length > 0) {
+      const modes = await loadGradingModeByCmid()
+      await chrome.storage.local.set({
+        [STORAGE_KEYS.gradingModeByCmid]: { ...modes, ...parsed.gradingModeByCmid },
+      })
+    }
+
+    applyTheme(settings.theme)
+    renderSettings(settings)
+    renderHostConfig(config)
+    const message: ExtensionMessage = { type: 'HOST_CONFIG_UPDATED' }
+    void chrome.runtime.sendMessage(message).catch(() => undefined)
+
+    const missing = await refreshMissingPermissions()
+    setConfigStatus(
+      missing.length > 0
+        ? `Loaded ${summary}. Grant access to ${missing.length} Moodle site${missing.length === 1 ? '' : 's'} below, then reload grading tabs.`
+        : `Loaded ${summary}. Reload any open grading tabs.`,
+      'ok',
+    )
+  } catch (error) {
+    setConfigStatus(error instanceof Error ? error.message : 'Import failed.', 'bad')
+  }
+}
+
+/** Origins in the saved profiles that the extension cannot fetch from yet. */
+async function refreshMissingPermissions(): Promise<string[]> {
+  const missing: string[] = []
+  for (const profile of profiles) {
+    const has = await chrome.permissions.contains({
+      origins: [originPermissionPattern(profile.moodleOrigin)],
+    })
+    if (!has) missing.push(profile.moodleOrigin)
+  }
+  grantImportedRow.hidden = missing.length === 0
+  grantImportedBtn.textContent =
+    missing.length === 1
+      ? `Grant access to ${missing[0]}`
+      : `Grant access to ${missing.length} Moodle sites`
+  return missing
+}
+
+async function grantImportedPermissions(): Promise<void> {
+  // permissions.request must run inside the click gesture, before any other await.
+  const origins = profiles.map((p) => originPermissionPattern(p.moodleOrigin))
+  try {
+    const granted = await chrome.permissions.request({ origins })
+    const missing = await refreshMissingPermissions()
+    setConfigStatus(
+      granted && missing.length === 0
+        ? 'Access granted. Reload any open grading tabs.'
+        : 'Some Moodle sites still need access. Previews will not load for them.',
+      granted && missing.length === 0 ? 'ok' : 'bad',
+    )
+  } catch (error) {
+    setConfigStatus(error instanceof Error ? error.message : 'Permission request failed.', 'bad')
+  }
+}
+
+function setConfigStatus(text: string, kind: 'ok' | 'bad' | ''): void {
+  configStatus.textContent = text
+  configStatus.classList.remove('ok', 'bad')
+  if (kind) configStatus.classList.add(kind)
 }
 
 profileForm.addEventListener('submit', (event) => {

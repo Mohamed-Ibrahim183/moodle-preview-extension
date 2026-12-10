@@ -5,14 +5,14 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Moodle Submission Preview</title>
     <script type="module" crossorigin src="/assets/rolldown-runtime-DUjHZjTj.js"></script>
-    <script type="module" crossorigin src="/assets/modulepreload-polyfill-P2Xu9kJm.js"></script>
-    <script type="module" crossorigin src="/assets/mime-Cjqu88SL.js"></script>
-    <script type="module" crossorigin src="/assets/gradingTable-BgibuU95.js"></script>
-    <script type="module" crossorigin src="/assets/host-C3FY58TY.js"></script>
-    <script type="module" crossorigin src="/assets/previewCache-DcfiCfUK.js"></script>
-    <script type="module" crossorigin src="/assets/settings-CZ45iJgy.js"></script>
-    <script type="module" crossorigin src="/assets/sidepanel-CJe4VwTn.js"></script>
-    <link rel="stylesheet" crossorigin href="/assets/sidepanel-BfAVdXwx.css">
+    <script type="module" crossorigin src="/assets/host-YEk_UHG0.js"></script>
+    <script type="module" crossorigin src="/assets/pendingGrades-CDpdGKuq.js"></script>
+    <script type="module" crossorigin src="/assets/mime-DupNuxJA.js"></script>
+    <script type="module" crossorigin src="/assets/groupFilterStore-D0yZLNcC.js"></script>
+    <script type="module" crossorigin src="/assets/previewCache-BoiVojcA.js"></script>
+    <script type="module" crossorigin src="/assets/settings-BA6ZZ-Pn.js"></script>
+    <script type="module" crossorigin src="/assets/sidepanel-hpadMLDJ.js"></script>
+    <link rel="stylesheet" crossorigin href="/assets/sidepanel-CduJ-0AH.css">
   </head>
   <body>
     <div id="focusTop" class="msp-focus-top" hidden>
@@ -122,7 +122,20 @@
     </section>
 
     <section id="rosterPanel" class="msp-roster" hidden>
-      <div class="msp-roster-label">Students on this page</div>
+      <div class="msp-roster-head">
+        <div id="rosterLabel" class="msp-roster-label">Students on this page</div>
+        <details id="groupFilter" class="msp-group-filter" hidden>
+          <summary id="groupFilterSummary" class="msp-group-filter-summary">Groups: All</summary>
+          <div class="msp-group-filter-menu">
+            <div id="groupFilterList" class="msp-group-filter-list" role="group" aria-label="Filter by group"></div>
+            <div class="msp-group-filter-actions">
+              <button type="button" id="groupFilterClear" class="msp-icon-btn">Show all</button>
+              <button type="button" id="groupFilterRefresh" class="msp-icon-btn" title="Reload group membership from Moodle">Refresh members</button>
+            </div>
+          </div>
+        </details>
+      </div>
+      <p id="groupFilterNote" class="msp-group-filter-note" role="status" aria-live="polite" hidden></p>
       <div id="rosterList" class="msp-roster-list" role="listbox" aria-label="Students"></div>
     </section>
 

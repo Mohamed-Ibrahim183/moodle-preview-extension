@@ -49,7 +49,7 @@
   "content_scripts": [
     {
       "js": [
-        "assets/grading.ts-loader-ujICPxdh.js"
+        "assets/grading.ts-loader-CWbQy-o6.js"
       ],
       "matches": [
         "http://*/*",
@@ -65,11 +65,11 @@
         "https://*/*"
       ],
       "resources": [
-        "assets/host-C3FY58TY.js",
-        "assets/gradingTable-BgibuU95.js",
-        "assets/settings-CZ45iJgy.js",
-        "assets/mime-Cjqu88SL.js",
-        "assets/grading.ts-BOj2jR3n.js"
+        "assets/host-YEk_UHG0.js",
+        "assets/groupFilterStore-D0yZLNcC.js",
+        "assets/settings-BA6ZZ-Pn.js",
+        "assets/mime-DupNuxJA.js",
+        "assets/grading.ts-BwvBXJJY.js"
       ],
       "use_dynamic_url": false
     }

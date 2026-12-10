@@ -4,7 +4,7 @@ Chrome extension that opens a **side panel** while you grade Moodle assignments 
 
 Supported:
 
-- Images (PNG, JPEG, GIF, WebP, …) with zoom / fit / fullscreen
+- Images (PNG, JPEG, GIF, WebP, …) with zoom / fit / fullscreen; iPhone HEIC/HEIF photos are converted locally (libheif via [`heic-to`](https://github.com/hoppergee/heic-to), LGPL-3.0)
 - Video (`.mp4`, `.webm`, `.mov`) and audio (`.mp3`, `.wav`, `.m4a`) via HTML5 players
 - PDF (PDF.js): lazy pages, page jump, rotate, find-in-document
 - Word `.docx` (selectable + copy)

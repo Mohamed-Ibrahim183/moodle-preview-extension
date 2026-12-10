@@ -64,6 +64,13 @@ export function normalizePresets(list: unknown): GradePreset[] {
   return normalized
 }
 
+/** Replace `{name}` in a preset comment with the grader's name (left as-is when unset). */
+export function fillPresetComment(comment: string, graderName: string): string {
+  const name = graderName.trim()
+  if (!name) return comment
+  return comment.replace(/\{name\}/gi, () => name)
+}
+
 export function gradeFromPercent(
   gradeMax: string | undefined,
   percent: number,

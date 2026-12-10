@@ -45,6 +45,16 @@
       </section>
 
       <section class="msp-card">
+        <h2>Grader</h2>
+        <label for="graderName">Your name</label>
+        <input id="graderName" type="text" maxlength="120" placeholder="e.g. Dr. Sara Ali" autocomplete="name" />
+        <p class="msp-help">
+          Saved with your configuration. Write <code>{name}</code> in a preset feedback comment to
+          insert it, e.g. “Well done. — {name}”.
+        </p>
+      </section>
+
+      <section class="msp-card">
         <h2>Preview behavior</h2>
 
         <label class="msp-check">
@@ -154,6 +164,7 @@
           <option value="sb3">Scratch project (.sb3)</option>
           <option value="archive">ZIP/RAR archive</option>
           <option value="ipynb">Jupyter notebook</option>
+          <option value="onlinetext">Online text</option>
           <option value="text">Text/code</option>
         </select>
         <label class="msp-check">
@@ -163,6 +174,24 @@
         <div class="msp-actions">
           <button type="button" id="saveAssignPref">Save assignment preference</button>
         </div>
+      </section>
+
+      <section class="msp-card">
+        <h2>Export / import configuration</h2>
+        <p class="msp-help">
+          Save your Moodle sites, your name, grade presets, preview options, assignment
+          preferences, and grading modes to a JSON file, then load it on another browser or after
+          reinstalling. Student data (pending grades, feedback drafts) is never included.
+        </p>
+        <div class="msp-actions msp-actions-row">
+          <button type="button" id="exportConfigBtn">Export configuration</button>
+          <button type="button" class="msp-button-secondary" id="importConfigBtn">Load configuration file…</button>
+          <input id="importConfigFile" type="file" accept="application/json,.json" hidden />
+        </div>
+        <div class="msp-actions" id="grantImportedRow" hidden>
+          <button type="button" id="grantImportedBtn">Grant access to imported Moodle sites</button>
+        </div>
+        <p id="configStatus" class="msp-status" role="status" aria-live="polite"></p>
       </section>
 
       <section class="msp-card msp-notes">

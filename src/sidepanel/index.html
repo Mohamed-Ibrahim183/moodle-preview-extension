@@ -114,7 +114,20 @@
     </section>
 
     <section id="rosterPanel" class="msp-roster" hidden>
-      <div class="msp-roster-label">Students on this page</div>
+      <div class="msp-roster-head">
+        <div id="rosterLabel" class="msp-roster-label">Students on this page</div>
+        <details id="groupFilter" class="msp-group-filter" hidden>
+          <summary id="groupFilterSummary" class="msp-group-filter-summary">Groups: All</summary>
+          <div class="msp-group-filter-menu">
+            <div id="groupFilterList" class="msp-group-filter-list" role="group" aria-label="Filter by group"></div>
+            <div class="msp-group-filter-actions">
+              <button type="button" id="groupFilterClear" class="msp-icon-btn">Show all</button>
+              <button type="button" id="groupFilterRefresh" class="msp-icon-btn" title="Reload group membership from Moodle">Refresh members</button>
+            </div>
+          </div>
+        </details>
+      </div>
+      <p id="groupFilterNote" class="msp-group-filter-note" role="status" aria-live="polite" hidden></p>
       <div id="rosterList" class="msp-roster-list" role="listbox" aria-label="Students"></div>
     </section>
 

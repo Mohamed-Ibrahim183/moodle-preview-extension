@@ -1,4 +1,5 @@
 import { getAllowedOrigins, getHostConfig } from './host'
+import { isOnlineTextUrl } from './mime'
 
 const ALLOWED_PATH =
   /pluginfile\.php|submission_files|introattachment|area=submission|mod_assign\/submission/i
@@ -20,7 +21,7 @@ export function assertUrlAgainstOrigin(urlString: string, moodleOrigin: string):
   }
 
   const haystack = `${url.pathname}${url.search}`
-  if (!ALLOWED_PATH.test(haystack)) {
+  if (!ALLOWED_PATH.test(haystack) && !isOnlineTextUrl(url.href)) {
     throw new Error('URL does not look like a Moodle submission file.')
   }
 
@@ -44,7 +45,7 @@ export function assertUrlAgainstOrigins(urlString: string, origins: string[]): U
   }
 
   const haystack = `${url.pathname}${url.search}`
-  if (!ALLOWED_PATH.test(haystack)) {
+  if (!ALLOWED_PATH.test(haystack) && !isOnlineTextUrl(url.href)) {
     throw new Error('URL does not look like a Moodle submission file.')
   }
 

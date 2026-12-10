@@ -200,6 +200,161 @@ body {
   letter-spacing: 0.04em;
 }
 
+.msp-roster-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  position: relative;
+}
+
+.msp-group-filter {
+  position: relative;
+  font-size: 0.75rem;
+}
+
+.msp-group-filter-summary {
+  cursor: pointer;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 0.15rem 0.55rem;
+  background: var(--surface);
+  color: var(--ink);
+  max-width: 12rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.msp-group-filter-summary::-webkit-details-marker {
+  display: none;
+}
+
+.msp-group-filter-summary::after {
+  content: " ▾";
+  color: var(--muted);
+}
+
+.msp-group-filter[open] > .msp-group-filter-summary {
+  background: var(--accent-soft);
+}
+
+.msp-group-filter-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 0.25rem);
+  z-index: 20;
+  min-width: 13rem;
+  max-width: 18rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px var(--shadow);
+  padding: 0.4rem;
+  display: grid;
+  gap: 0.35rem;
+}
+
+.msp-group-filter-list {
+  display: grid;
+  gap: 0.1rem;
+  max-height: 14rem;
+  overflow: auto;
+}
+
+.msp-group-filter-option {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.25rem 0.3rem;
+  border-radius: 6px;
+  cursor: pointer;
+  color: var(--ink);
+}
+
+.msp-group-filter-option:hover {
+  background: var(--accent-soft);
+}
+
+.msp-group-filter-actions {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.35rem;
+  border-top: 1px solid var(--border);
+  padding-top: 0.35rem;
+}
+
+.msp-group-filter-note {
+  margin: 0;
+  font-size: 0.72rem;
+  color: var(--muted);
+  line-height: 1.35;
+}
+
+.msp-group-filter-note.is-error {
+  color: var(--danger);
+}
+
+.msp-roster-empty {
+  margin: 0.5rem 0.25rem;
+  font-size: 0.82rem;
+}
+
+.msp-onlinetext {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.5rem;
+}
+
+.msp-onlinetext-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.78rem;
+}
+
+.msp-onlinetext-body {
+  position: relative;
+  contain: layout paint;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.85rem 1rem;
+  font-size: 0.95rem;
+  line-height: 1.55;
+}
+
+.msp-onlinetext-body img,
+.msp-onlinetext-body video {
+  max-width: 100%;
+  height: auto;
+}
+
+.msp-onlinetext-body table {
+  border-collapse: collapse;
+  max-width: 100%;
+}
+
+.msp-onlinetext-body td,
+.msp-onlinetext-body th {
+  border: 1px solid var(--border);
+  padding: 0.25rem 0.4rem;
+}
+
+.msp-onlinetext-body pre {
+  font-family: var(--mono);
+  white-space: pre-wrap;
+}
+
+.msp-onlinetext-body a {
+  color: var(--accent);
+}
+
 .msp-roster-list {
   display: flex;
   flex-direction: column;

@@ -1,1 +1,1 @@
-import './assets/background.ts-ChP2K-mN.js';
+import './assets/background.ts-D3nijwLW.js';

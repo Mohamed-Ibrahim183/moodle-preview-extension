@@ -1,10 +1,20 @@
-import { filenameFromUrl, isLikelyPreviewableFilename } from '../lib/mime'
+import { detectCmid } from '../lib/moodleContext'
+import {
+  ONLINE_TEXT_FILENAME,
+  filenameFromUrl,
+  isLikelyPreviewableFilename,
+  isOnlineTextUrl,
+  onlineTextUrl,
+} from '../lib/mime'
 
 export interface DetectedLink {
-  anchor: HTMLAnchorElement
+  /** File anchor, or the online text summary box (no anchor exists for those). */
+  anchor: HTMLElement
   url: string
   filename: string
 }
+
+const ONLINE_TEXT_BOX_CLASS = /(?:^|\s)(summary|full)_assignsubmission_onlinetext_(\d+)(?:\s|$)/
 
 const PLUGINFILE_HINT = /pluginfile\.php/i
 const FILE_AREA_HINT =
@@ -31,6 +41,7 @@ export function submissionLinkPriority(href: string): number {
     const url = new URL(href, location.href)
     const haystack = `${url.pathname}${url.search}`
     if (/assignsubmission_file|submission_files/i.test(haystack)) return 100
+    if (isOnlineTextUrl(url.href)) return 90
     if (/assignfeedback_file/i.test(haystack)) return 40
     if (/introattachment/i.test(haystack)) return 20
     if (PLUGINFILE_HINT.test(haystack)) return 10
@@ -74,7 +85,59 @@ export function detectSubmissionLinks(root: ParentNode = document): DetectedLink
     results.push({ anchor, url: href, filename })
   }
 
+  results.push(...detectOnlineTextSubmissions(root))
   return results
+}
+
+/**
+ * Moodle renders each online text submission as
+ * `.summary_assignsubmission_onlinetext_<sid>` (+ a hidden `.full_…_<sid>` box).
+ * The full text is served at view.php?action=viewpluginassignsubmission&plugin=onlinetext.
+ */
+export function detectOnlineTextSubmissions(
+  root: ParentNode = document,
+  pageHref: string = location.href,
+): DetectedLink[] {
+  const cmid = detectCmid(pageHref)
+  if (!cmid) return []
+
+  const boxes = Array.from(
+    root.querySelectorAll(
+      '[class*="summary_assignsubmission_onlinetext_"], [class*="full_assignsubmission_onlinetext_"]',
+    ),
+  ) as HTMLElement[]
+  const bySid = new Map<string, { summary?: HTMLElement; full?: HTMLElement }>()
+  for (const box of boxes) {
+    const match = ONLINE_TEXT_BOX_CLASS.exec(box.className)
+    if (!match?.[1] || !match[2]) continue
+    const entry = bySid.get(match[2]) ?? {}
+    if (match[1] === 'summary') entry.summary ??= box
+    else entry.full ??= box
+    bySid.set(match[2], entry)
+  }
+
+  const results: DetectedLink[] = []
+  for (const [sid, { summary, full }] of bySid) {
+    if (!hasOnlineTextContent(full ?? summary)) continue
+    const anchor = summary ?? full
+    if (!anchor) continue
+    results.push({
+      anchor,
+      url: onlineTextUrl(pageHref, cmid, sid),
+      filename: ONLINE_TEXT_FILENAME,
+    })
+  }
+  return results
+}
+
+function hasOnlineTextContent(box: HTMLElement | undefined): boolean {
+  if (!box) return false
+  const clone = box.cloneNode(true) as HTMLElement
+  for (const icon of Array.from(clone.querySelectorAll('.expandsummaryicon, noscript'))) {
+    icon.remove()
+  }
+  if (cleanLinkText(clone.textContent)) return true
+  return Boolean(clone.querySelector('img, video, audio, iframe, a[href]'))
 }
 
 function cleanLinkText(text: string | null | undefined): string {

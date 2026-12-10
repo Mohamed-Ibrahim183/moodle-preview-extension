@@ -11,6 +11,8 @@ export type PreviewKind =
   | 'archive'
   | 'pptx'
   | 'ipynb'
+  /** Moodle online text submission (assignsubmission_onlinetext). */
+  | 'onlinetext'
   | 'unsupported'
 
 export type ThemePreference = 'light' | 'dark' | 'system'
@@ -64,6 +66,8 @@ export interface UserSettings {
   pdfMaxPages: number
   dualPane: boolean
   showFileMetadata: boolean
+  /** Grader display name; replaces `{name}` in preset feedback comments. */
+  graderName: string
   presets: GradePreset[]
   assignmentPrefs: Record<string, AssignmentPref>
 }
@@ -106,10 +110,29 @@ export interface RosterStudent {
   files: SubmissionFile[]
 }
 
+/** A Moodle course group available for the current assignment. */
+export interface RosterGroup {
+  id: string
+  name: string
+}
+
+export interface GroupFilterStatus {
+  /** Selected group ids (empty = no filter). */
+  selected: string[]
+  /** Students on the page before the group filter. */
+  totalOnPage: number
+  loading?: boolean
+  error?: string
+  /** Moodle's own group selector is narrowed to this group (not "All participants"). */
+  nativeGroupName?: string
+}
+
 export interface GradingRosterState {
   cmid?: string
   students: RosterStudent[]
   selectedUserid?: string
+  groups?: RosterGroup[]
+  groupFilter?: GroupFilterStatus
   updatedAt: number
 }
 
@@ -152,6 +175,10 @@ export const STORAGE_KEYS = {
   pendingGrades: 'pendingGrades',
   /** cmid → GradingMode */
   gradingModeByCmid: 'gradingModeByCmid',
+  /** origin::cmid → selected group ids for the roster filter */
+  groupFilterByCmid: 'groupFilterByCmid',
+  /** origin::cmid::groupid → cached member userids (session) */
+  groupMembers: 'groupMembers',
 } as const
 
 export interface ResumeRosterState {
@@ -206,7 +233,11 @@ export type ExtensionMessage =
       cmid?: string
       students: RosterStudent[]
       selectedUserid?: string
+      groups?: RosterGroup[]
+      groupFilter?: GroupFilterStatus
     }
+  /** Drop cached group memberships and reload them from Moodle. */
+  | { type: 'REFRESH_GROUP_MEMBERS' }
   | { type: 'SELECT_ROSTER_STUDENT'; userid: string }
   | {
       type: 'SAVE_QUICK_GRADE'

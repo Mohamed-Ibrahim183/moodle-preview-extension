@@ -1,6 +1,19 @@
 import type { PreviewKind } from './types'
 
-const IMAGE_EXT = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'tif', 'tiff', 'avif'])
+const IMAGE_EXT = new Set([
+  'png',
+  'jpg',
+  'jpeg',
+  'gif',
+  'webp',
+  'bmp',
+  'tif',
+  'tiff',
+  'avif',
+  'heic',
+  'heif',
+  'hif',
+])
 const VIDEO_EXT = new Set(['mp4', 'webm', 'mov'])
 const AUDIO_EXT = new Set(['mp3', 'wav', 'm4a'])
 const PDF_EXT = new Set(['pdf'])
@@ -496,6 +509,47 @@ export function detectPreviewKind(
   if (TEXT_EXT.has(ext) || TEXT_BASENAME.has(base)) return 'text'
 
   return 'unsupported'
+}
+
+export const ONLINE_TEXT_FILENAME = 'Online text'
+
+/**
+ * Moodle's full-view page for an online text submission:
+ * /mod/assign/view.php?id=<cmid>&sid=<submissionid>&plugin=onlinetext&action=viewpluginassignsubmission
+ */
+export function isOnlineTextUrl(urlString: string): boolean {
+  try {
+    const url = new URL(urlString)
+    return (
+      /\/mod\/assign\/view\.php$/i.test(url.pathname) &&
+      url.searchParams.get('action') === 'viewpluginassignsubmission' &&
+      url.searchParams.get('plugin') === 'onlinetext' &&
+      /^\d+$/.test(url.searchParams.get('sid') ?? '')
+    )
+  } catch {
+    return false
+  }
+}
+
+export function onlineTextUrl(pageHref: string, cmid: string, sid: string): string {
+  const url = new URL(pageHref)
+  url.pathname = url.pathname.replace(/[^/]*$/, 'view.php')
+  url.search = ''
+  url.hash = ''
+  url.searchParams.set('id', cmid)
+  url.searchParams.set('sid', sid)
+  url.searchParams.set('plugin', 'onlinetext')
+  url.searchParams.set('action', 'viewpluginassignsubmission')
+  return url.href
+}
+
+/** Kind for a submission entry; online text is identified by URL, not filename. */
+export function detectPreviewKindForFile(
+  file: { url: string; filename: string },
+  contentType?: string | null,
+): PreviewKind {
+  if (isOnlineTextUrl(file.url)) return 'onlinetext'
+  return detectPreviewKind(file.filename, contentType)
 }
 
 export function isLikelyPreviewableFilename(filename: string): boolean {

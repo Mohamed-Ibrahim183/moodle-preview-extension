@@ -6,9 +6,10 @@ import {
   type FetchedFile,
   type FetchProgress,
 } from '../lib/fetchFile'
-import { gradeFromPercent } from '../lib/gradePresets'
+import { fillPresetComment, gradeFromPercent } from '../lib/gradePresets'
+import { setSelectedGroupIds } from '../lib/groupFilterStore'
 import { getHostConfig } from '../lib/host'
-import { detectPreviewKind, extensionOf } from '../lib/mime'
+import { detectPreviewKindForFile, extensionOf, isOnlineTextUrl } from '../lib/mime'
 import { loadScratchNote, noteStorageKey, saveScratchNote } from '../lib/notes'
 import {
   getGradingModeForCmid,
@@ -41,9 +42,11 @@ import {
   type GradePreset,
   type GradingMode,
   type GradingRosterState,
+  type GroupFilterStatus,
   type PendingGrade,
   type PendingPreview,
   type PreviewKind,
+  type RosterGroup,
   type RosterStudent,
   type SubmissionFile,
   type SubmissionListState,
@@ -59,6 +62,13 @@ const studentAvatar = document.getElementById('studentAvatar') as HTMLImageEleme
 const setupBanner = document.getElementById('setupBanner') as HTMLElement
 const rosterPanel = document.getElementById('rosterPanel') as HTMLElement
 const rosterList = document.getElementById('rosterList') as HTMLElement
+const rosterLabel = document.getElementById('rosterLabel') as HTMLElement
+const groupFilterEl = document.getElementById('groupFilter') as HTMLDetailsElement
+const groupFilterSummary = document.getElementById('groupFilterSummary') as HTMLElement
+const groupFilterList = document.getElementById('groupFilterList') as HTMLElement
+const groupFilterClearBtn = document.getElementById('groupFilterClear') as HTMLButtonElement
+const groupFilterRefreshBtn = document.getElementById('groupFilterRefresh') as HTMLButtonElement
+const groupFilterNote = document.getElementById('groupFilterNote') as HTMLParagraphElement
 const gradePanel = document.getElementById('gradePanel') as HTMLElement
 const gradeInput = document.getElementById('gradeInput') as HTMLInputElement
 const gradeMaxLabel = document.getElementById('gradeMaxLabel') as HTMLElement
@@ -147,10 +157,14 @@ let reviewedUrls = new Set<string>()
 let reviewedStorageKeyCurrent = ''
 let rosterStudents: RosterStudent[] = []
 let rosterSelectedUserid: string | undefined
+let rosterGroups: RosterGroup[] = []
+let rosterGroupFilter: GroupFilterStatus | undefined
+let refreshingGroups = false
 let savingGrade = false
 let sendingBulk = false
 let gradingMode: GradingMode = 'bulkLocal'
 let gradePresets: GradePreset[] = []
+let graderName = ''
 /** Pending grades for the current origin+cmid, keyed by userid. */
 let pendingByUserid = new Map<string, PendingGrade>()
 let rosterReadyCacheKeys = new Set<string>()
@@ -263,6 +277,12 @@ async function boot(): Promise<void> {
   modeOneByOneBtn.addEventListener('click', () => {
     void setGradingMode('oneByOne')
   })
+  groupFilterClearBtn.addEventListener('click', () => {
+    void saveGroupSelection([])
+  })
+  groupFilterRefreshBtn.addEventListener('click', () => {
+    void refreshGroupMembers()
+  })
   modeBulkLocalBtn.addEventListener('click', () => {
     void setGradingMode('bulkLocal')
   })
@@ -318,6 +338,7 @@ async function boot(): Promise<void> {
   showFileMetadata = settings.showFileMetadata
   pdfMaxPages = settings.pdfMaxPages
   gradePresets = settings.presets
+  graderName = settings.graderName
   applyTheme(themePref)
   updateThemeButton()
   updateAutoPreviewButton()
@@ -359,6 +380,7 @@ async function boot(): Promise<void> {
             showFileMetadata?: boolean
             pdfMaxPages?: number
             presets?: GradePreset[]
+            graderName?: string
           }
         | undefined
       if (next?.theme) {
@@ -385,6 +407,9 @@ async function boot(): Promise<void> {
       if (Array.isArray(next?.presets)) {
         gradePresets = next.presets
         renderGradePresets(selectedRosterStudent())
+      }
+      if (typeof next?.graderName === 'string') {
+        graderName = next.graderName
       }
     }
   })
@@ -478,6 +503,7 @@ async function loadSubmissionList(): Promise<void> {
   const result = await chrome.storage.session.get(STORAGE_KEYS.submissionList)
   const list = result[STORAGE_KEYS.submissionList] as SubmissionListState | undefined
   if (!list?.files) return
+  if (isFilteredToNobody()) return
 
   if (
     noMoreSubmissionsUserid &&
@@ -506,8 +532,8 @@ async function loadSubmissionList(): Promise<void> {
       await refreshNotesPanel()
       return
     }
-    clearPreviewForStudentSwitch('No submission files for this student.')
-    statusLine.textContent = 'No submission files for this student'
+    clearPreviewForStudentSwitch('No submission for this student.')
+    statusLine.textContent = 'No submission for this student'
     submissionFiles = []
     renderFileStrip('')
     await refreshNotesPanel()
@@ -556,8 +582,8 @@ function renderFileStrip(activeUrl: string): void {
     const chip = document.createElement('div')
     chip.className = 'msp-file-chip'
     chip.setAttribute('role', 'option')
-    const kind = detectPreviewKind(file.filename)
-    const ext = extensionOf(file.filename) || kind
+    const kind = detectPreviewKindForFile(file)
+    const ext = kind === 'onlinetext' ? 'text' : extensionOf(file.filename) || kind
     const isActive = file.url === activeUrl
     const isSecondary = dualPane && file.url === secondaryUrl
     const isReviewed = reviewedUrls.has(file.url)
@@ -643,6 +669,7 @@ async function loadPendingPreview(): Promise<void> {
   const result = await chrome.storage.session.get(STORAGE_KEYS.pendingPreview)
   const pending = result[STORAGE_KEYS.pendingPreview] as PendingPreview | undefined
   if (!pending?.file?.url) return
+  if (isFilteredToNobody()) return
 
   if (
     noMoreSubmissionsUserid &&
@@ -1186,6 +1213,8 @@ function kindLabel(kind: PreviewKind, bytes: number): string {
       return `Archive · ${size}`
     case 'ipynb':
       return `Notebook · ${size}`
+    case 'onlinetext':
+      return 'Online text'
     case 'text':
       return `Text · ${size}`
     case 'unsupported':
@@ -1221,6 +1250,8 @@ function kindDisplayName(kind: PreviewKind): string {
       return 'Archive'
     case 'ipynb':
       return 'Notebook'
+    case 'onlinetext':
+      return 'Online text'
     case 'text':
       return 'Text'
     case 'unsupported':
@@ -1561,10 +1592,137 @@ function renderGradePresets(student?: RosterStudent): void {
   }
 }
 
+function isGroupFilterActive(): boolean {
+  return (rosterGroupFilter?.selected.length ?? 0) > 0 && rosterGroups.length > 0
+}
+
+/** Group filter leaves no visible students: never paint a (previous) student's file. */
+function isFilteredToNobody(): boolean {
+  return isGroupFilterActive() && rosterStudents.length === 0
+}
+
+function renderGroupFilter(): void {
+  if (rosterGroups.length === 0) {
+    groupFilterEl.hidden = true
+    groupFilterNote.hidden = true
+    rosterLabel.textContent = 'Students on this page'
+    return
+  }
+  groupFilterEl.hidden = false
+  const selected = new Set(rosterGroupFilter?.selected ?? [])
+  const selectedNames = rosterGroups.filter((g) => selected.has(g.id)).map((g) => g.name)
+  groupFilterSummary.textContent =
+    selectedNames.length === 0
+      ? 'Groups: All'
+      : selectedNames.length === 1
+        ? `Group: ${selectedNames[0]}`
+        : `Groups: ${selectedNames.length} selected`
+  groupFilterSummary.title = selectedNames.length ? selectedNames.join(', ') : 'Showing all groups'
+
+  groupFilterList.replaceChildren()
+  for (const group of rosterGroups) {
+    const label = document.createElement('label')
+    label.className = 'msp-group-filter-option'
+    const box = document.createElement('input')
+    box.type = 'checkbox'
+    box.value = group.id
+    box.checked = selected.has(group.id)
+    box.addEventListener('change', () => {
+      const next = Array.from(
+        groupFilterList.querySelectorAll<HTMLInputElement>('input[type="checkbox"]:checked'),
+      ).map((input) => input.value)
+      void saveGroupSelection(next)
+    })
+    const text = document.createElement('span')
+    text.textContent = group.name
+    label.append(box, text)
+    groupFilterList.appendChild(label)
+  }
+  groupFilterClearBtn.disabled = selected.size === 0
+  groupFilterRefreshBtn.disabled = refreshingGroups
+
+  const total = rosterGroupFilter?.totalOnPage ?? rosterStudents.length
+  rosterLabel.textContent = isGroupFilterActive()
+    ? `Students · ${rosterStudents.length} of ${total} on this page`
+    : 'Students on this page'
+
+  const notes: string[] = []
+  if (rosterGroupFilter?.loading) notes.push('Loading group members from Moodle…')
+  if (rosterGroupFilter?.error) notes.push(`Group filter not applied: ${rosterGroupFilter.error}`)
+  if (rosterGroupFilter?.nativeGroupName && isGroupFilterActive()) {
+    notes.push(
+      `Moodle itself is showing only ${rosterGroupFilter.nativeGroupName}. Choose “All participants” in Moodle to filter across several groups.`,
+    )
+  }
+  groupFilterNote.textContent = notes.join(' ')
+  groupFilterNote.hidden = notes.length === 0
+  groupFilterNote.classList.toggle('is-error', Boolean(rosterGroupFilter?.error))
+}
+
+async function saveGroupSelection(groupIds: string[]): Promise<void> {
+  if (!currentOrigin || !currentCmid) {
+    statusLine.textContent = 'Open the View all submissions page to filter by group.'
+    return
+  }
+  rosterGroupFilter = {
+    ...(rosterGroupFilter ?? { totalOnPage: rosterStudents.length }),
+    selected: groupIds,
+    loading: groupIds.length > 0,
+    error: undefined,
+  }
+  renderGroupFilter()
+  await setSelectedGroupIds(currentOrigin, currentCmid, groupIds)
+}
+
+async function refreshGroupMembers(): Promise<void> {
+  if (refreshingGroups) return
+  refreshingGroups = true
+  renderGroupFilter()
+  try {
+    const response = (await chrome.runtime.sendMessage({
+      type: 'REFRESH_GROUP_MEMBERS',
+    } satisfies ExtensionMessage)) as ExtensionResponse | undefined
+    statusLine.textContent = response?.ok
+      ? 'Reloading group members from Moodle…'
+      : response && 'error' in response && response.error
+        ? response.error
+        : 'Could not refresh group members'
+  } finally {
+    refreshingGroups = false
+    renderGroupFilter()
+  }
+}
+
 async function loadGradingRoster(): Promise<void> {
   const result = await chrome.storage.session.get(STORAGE_KEYS.gradingRoster)
   const roster = result[STORAGE_KEYS.gradingRoster] as GradingRosterState | undefined
+  rosterGroups = roster?.groups ?? []
+  rosterGroupFilter = roster?.groupFilter
+  const filteredToNobody =
+    Boolean(roster) && !roster?.students?.length && isGroupFilterActive()
+  if (filteredToNobody) {
+    if (roster?.cmid) currentCmid = roster.cmid
+    rosterStudents = []
+    rosterSelectedUserid = undefined
+    currentUserid = undefined
+    currentStudentKey = undefined
+    currentStudentLabel = undefined
+    gradePanel.hidden = true
+    closeFullMarkAllModal()
+    clearPreviewForStudentSwitch(
+      rosterGroupFilter?.loading
+        ? 'Loading students from the selected groups…'
+        : 'No students from the selected groups on this page.',
+    )
+    renderRosterList()
+    renderStudentLine()
+    updateGradingModeUi()
+    return
+  }
   if (!roster?.students?.length) {
+    rosterGroups = []
+    rosterGroupFilter = undefined
+    renderGroupFilter()
     rosterStudents = []
     rosterSelectedUserid = undefined
     rosterPanel.hidden = true
@@ -1578,8 +1736,24 @@ async function loadGradingRoster(): Promise<void> {
     return
   }
 
+  const shownUserid = rosterSelectedUserid ?? currentUserid
   rosterStudents = roster.students
   rosterSelectedUserid = roster.selectedUserid
+  const adoptPageSelection = Boolean(
+    shownUserid &&
+      roster.selectedUserid &&
+      roster.selectedUserid !== shownUserid &&
+      !roster.students.some((s) => s.userid === shownUserid),
+  )
+  if (adoptPageSelection && roster.selectedUserid) {
+    // The shown student left the roster (e.g. group filter): adopt the page's pick, drop old files.
+    const next = roster.students.find((s) => s.userid === roster.selectedUserid)
+    currentUserid = roster.selectedUserid
+    currentStudentKey = `user:${roster.selectedUserid}`
+    currentStudentLabel = next ? rosterDisplayName(next) : undefined
+    noMoreSubmissionsUserid = undefined
+    clearPreviewForStudentSwitch()
+  }
   if (roster.cmid) currentCmid = roster.cmid
   gradingMode = await getGradingModeForCmid(roster.cmid)
 
@@ -1590,6 +1764,11 @@ async function loadGradingRoster(): Promise<void> {
   hydrateSelectedFromPending()
   refreshFullMarkAllModalSummary()
   await refreshPrefetchFlags()
+  if (adoptPageSelection) {
+    // The new student's list/preview may have landed before this roster update.
+    await loadSubmissionList()
+    await loadPendingPreview()
+  }
 }
 
 function getStudentCacheKeys(student: RosterStudent): string[] {
@@ -1716,13 +1895,23 @@ async function refreshPrefetchFlags(): Promise<void> {
 
 function renderRosterList(): void {
   if (rosterStudents.length === 0) {
-    rosterPanel.hidden = true
     stopRosterPrefetchPolling()
     rosterList.replaceChildren()
+    rosterPanel.hidden = !isGroupFilterActive()
+    if (isGroupFilterActive()) {
+      renderGroupFilter()
+      const empty = document.createElement('p')
+      empty.className = 'msp-empty msp-roster-empty'
+      empty.textContent = rosterGroupFilter?.loading
+        ? 'Loading group members…'
+        : 'No students from the selected groups on this page.'
+      rosterList.appendChild(empty)
+    }
     updateFocusNavButtons()
     return
   }
   rosterPanel.hidden = false
+  renderGroupFilter()
   syncRosterPrefetchPolling()
   rosterList.replaceChildren()
   const activeId = rosterSelectedUserid ?? currentUserid
@@ -1794,12 +1983,7 @@ function renderRosterList(): void {
 
     const files = document.createElement('div')
     files.className = 'msp-roster-row-files'
-    files.textContent =
-      student.files.length === 0
-        ? 'No files'
-        : student.files.length === 1
-          ? '1 file'
-          : `${student.files.length} files`
+    files.textContent = rosterFilesLabel(student.files)
 
     row.append(main, files)
     if (pending) {
@@ -1814,6 +1998,14 @@ function renderRosterList(): void {
     rosterList.appendChild(row)
   }
   updateFocusNavButtons()
+}
+
+function rosterFilesLabel(files: readonly SubmissionFile[]): string {
+  const textCount = files.filter((file) => isOnlineTextUrl(file.url)).length
+  const fileCount = files.length - textCount
+  const fileLabel = fileCount === 1 ? '1 file' : `${fileCount} files`
+  if (textCount === 0) return fileCount === 0 ? 'No files' : fileLabel
+  return fileCount === 0 ? 'Online text' : `${fileLabel} + text`
 }
 
 function initialsFor(name: string): string {
@@ -1910,7 +2102,7 @@ async function selectRosterStudent(userid: string): Promise<void> {
       ? 'Student selected'
       : student?.files?.length
         ? 'Student selected · opening submission…'
-        : 'No submission files for this student'
+        : 'No submission for this student'
   } catch (error) {
     if (selectGen !== rosterSelectGeneration) return
     statusLine.textContent =
@@ -1928,7 +2120,7 @@ async function ensurePreviewFromRoster(
   if (student && (rosterSelectedUserid ?? currentUserid) !== student.userid) return
   const files = student?.files ?? []
   if (files.length === 0) {
-    clearPreviewForStudentSwitch('No submission files for this student.')
+    clearPreviewForStudentSwitch('No submission for this student.')
     return
   }
   if (currentUrl && files.some((f) => f.url === currentUrl)) return
@@ -2173,13 +2365,14 @@ async function applyGradePreset(preset: GradePreset): Promise<void> {
     return
   }
 
+  const comment = fillPresetComment(preset.comment, graderName)
   gradeInput.value = grade
-  scratchNotes.value = preset.comment
+  scratchNotes.value = comment
 
   const nextUserid = nextRosterUserid(student.userid)
   const saved = await saveQuickGradeFromPanel({
     grade,
-    comment: preset.comment,
+    comment,
     resumeUserid: gradingMode === 'oneByOne' ? nextUserid ?? student.userid : undefined,
   })
   if (!saved) return

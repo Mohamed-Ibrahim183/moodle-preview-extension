@@ -10,6 +10,8 @@ import {
 } from './types'
 import { normalizePresets } from './gradePresets'
 
+export const MAX_GRADER_NAME_LENGTH = 120
+
 export const DEFAULT_SETTINGS: UserSettings = {
   autoPreview: false,
   theme: 'system',
@@ -18,6 +20,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   pdfMaxPages: DEFAULT_PDF_MAX_PAGES,
   dualPane: false,
   showFileMetadata: false,
+  graderName: '',
   presets: [],
   assignmentPrefs: {},
 }
@@ -64,6 +67,10 @@ export function normalizeSettings(stored?: Partial<UserSettings> | null): UserSe
       typeof stored?.showFileMetadata === 'boolean'
         ? stored.showFileMetadata
         : DEFAULT_SETTINGS.showFileMetadata,
+    graderName:
+      typeof stored?.graderName === 'string'
+        ? stored.graderName.trim().slice(0, MAX_GRADER_NAME_LENGTH)
+        : DEFAULT_SETTINGS.graderName,
     presets: normalizePresets(stored?.presets),
     assignmentPrefs,
   }

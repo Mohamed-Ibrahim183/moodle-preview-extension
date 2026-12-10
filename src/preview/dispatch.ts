@@ -1,6 +1,7 @@
 import type { PreviewKind } from '../lib/types'
 import { renderAudioPreview } from './audio'
 import { renderCsvPreview } from './csv'
+import { decodeHeicToJpeg, shouldDecodeAsHeic } from './heic'
 import { renderImagePreview, type ImagePreviewControls } from './image'
 import { renderTextPreview } from './text'
 import { renderVideoPreview } from './video'
@@ -33,7 +34,26 @@ export async function renderPreview(
 
   switch (kind) {
     case 'image': {
-      const result = renderImagePreview(container, blob, filename)
+      let image = blob
+      if (await shouldDecodeAsHeic(blob, filename)) {
+        const status = document.createElement('p')
+        status.className = 'msp-loading'
+        status.textContent = 'Converting HEIC photo…'
+        container.replaceChildren(status)
+        try {
+          image = await decodeHeicToJpeg(blob, signal)
+        } catch (error) {
+          if (signal?.aborted) throw error
+          const el = document.createElement('div')
+          el.className = 'msp-error'
+          el.textContent = `Could not decode this HEIC image (${
+            error instanceof Error ? error.message : 'unknown error'
+          }). Use Open to download it from Moodle.`
+          container.replaceChildren(el)
+          return { cleanup: () => undefined }
+        }
+      }
+      const result = renderImagePreview(container, image, filename)
       return { cleanup: result.cleanup, imageControls: result.controls }
     }
     case 'video': {
@@ -72,6 +92,18 @@ export async function renderPreview(
     case 'ipynb': {
       const { renderIpynbPreview } = await import('./ipynb')
       return { cleanup: await renderIpynbPreview(container, blob, filename, signal) }
+    }
+    case 'onlinetext': {
+      const { renderOnlineTextPreview } = await import('./onlinetext')
+      return {
+        cleanup: await renderOnlineTextPreview(
+          container,
+          blob,
+          filename,
+          signal,
+          options.sourceUrl,
+        ),
+      }
     }
     case 'archive': {
       const { renderArchivePreview } = await import('./archive')

@@ -1,5 +1,5 @@
 import { toStandaloneArrayBuffer } from './binary'
-import { detectPreviewKind, extensionOf, filenameFromUrl } from './mime'
+import { detectPreviewKindForFile, extensionOf, filenameFromUrl } from './mime'
 import type { MemoryPreview } from './previewCache'
 import {
   MAX_PREVIEW_BYTES,
@@ -79,7 +79,7 @@ export async function fetchToMemoryPreview(
     preferredFilename ||
     filenameFromContentDisposition(disposition) ||
     filenameFromUrl(url)
-  const kind = detectPreviewKind(filename, contentType)
+  const kind = detectPreviewKindForFile({ url, filename }, contentType)
 
   onProgress?.({
     loaded: bytes.byteLength,
@@ -213,6 +213,11 @@ function mimeForPreview(
         return 'image/webp'
       case 'bmp':
         return 'image/bmp'
+      case 'heic':
+        return 'image/heic'
+      case 'heif':
+      case 'hif':
+        return 'image/heif'
       default:
         return 'image/png'
     }
@@ -273,5 +278,6 @@ function mimeForPreview(
   }
   if (kind === 'text') return header || 'text/plain'
   if (kind === 'ipynb') return header || 'application/x-ipynb+json'
+  if (kind === 'onlinetext') return 'text/html'
   return header || 'application/octet-stream'
 }

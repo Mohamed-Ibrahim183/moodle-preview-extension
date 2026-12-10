@@ -18,7 +18,9 @@ import {
   type ExtensionMessage,
   type ExtensionResponse,
   type GradingRosterState,
+  type GroupFilterStatus,
   type PendingPreview,
+  type RosterGroup,
   type RosterStudent,
   type SubmissionFile,
   type SubmissionListState,
@@ -108,6 +110,7 @@ async function handleMessage(
     }
     case 'NAVIGATE_STUDENT':
     case 'SELECT_ROSTER_STUDENT':
+    case 'REFRESH_GROUP_MEMBERS':
     case 'SAVE_QUICK_GRADE':
     case 'SAVE_QUICK_GRADES_BULK': {
       if (typeof lastGradingTabId !== 'number') {
@@ -138,6 +141,8 @@ async function handleMessage(
         cmid: message.cmid,
         students,
         selectedUserid,
+        groups: sanitizeRosterGroups(message.groups),
+        groupFilter: sanitizeGroupFilter(message.groupFilter),
         updatedAt: Date.now(),
       })
       return { ok: true }
@@ -487,6 +492,37 @@ function sanitizeRosterStudents(students: RosterStudent[] | undefined): RosterSt
     })
   }
   return out
+}
+
+function sanitizeRosterGroups(groups: RosterGroup[] | undefined): RosterGroup[] | undefined {
+  if (!Array.isArray(groups)) return undefined
+  const seen = new Set<string>()
+  const out: RosterGroup[] = []
+  for (const group of groups) {
+    if (!group || typeof group.id !== 'string' || !/^\d+$/.test(group.id)) continue
+    if (typeof group.name !== 'string' || !group.name.trim() || seen.has(group.id)) continue
+    seen.add(group.id)
+    out.push({ id: group.id, name: group.name.trim().slice(0, 200) })
+  }
+  return out
+}
+
+function sanitizeGroupFilter(
+  status: GroupFilterStatus | undefined,
+): GroupFilterStatus | undefined {
+  if (!status || typeof status !== 'object') return undefined
+  return {
+    selected: Array.isArray(status.selected)
+      ? status.selected.filter((id) => typeof id === 'string' && /^\d+$/.test(id))
+      : [],
+    totalOnPage: Number.isFinite(status.totalOnPage) ? Math.max(0, status.totalOnPage) : 0,
+    loading: status.loading === true || undefined,
+    error: typeof status.error === 'string' && status.error ? status.error.slice(0, 300) : undefined,
+    nativeGroupName:
+      typeof status.nativeGroupName === 'string' && status.nativeGroupName
+        ? status.nativeGroupName.slice(0, 200)
+        : undefined,
+  }
 }
 
 async function storeGradingRoster(state: GradingRosterState): Promise<void> {

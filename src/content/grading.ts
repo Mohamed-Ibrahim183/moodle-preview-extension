@@ -6,11 +6,14 @@ import {
   detectUserIdFromHref,
 } from '../lib/moodleContext'
 import { getAssignmentPref, getSettings } from '../lib/settings'
+import { getSelectedGroupIds, groupFilterKey } from '../lib/groupFilterStore'
 import {
   STORAGE_KEYS,
   type ExtensionMessage,
   type ExtensionResponse,
+  type GroupFilterStatus,
   type ResumeRosterState,
+  type RosterGroup,
   type RosterStudent,
   type SubmissionFile,
   type UserSettings,
@@ -25,6 +28,7 @@ import {
   clickContinueToGrading,
   detectRowUserId,
   filesForRosterStudent,
+  findQuickGradeSaveControl,
   findStudentRow,
   isGradingTablePage,
   isQuickGradingResultPage,
@@ -41,6 +45,17 @@ import {
   detectSubmissionLinks,
   type DetectedLink,
 } from './linkDetect'
+import {
+  clearGroupMembersCache,
+  detectActiveGroupId,
+  detectCourseId,
+  detectSesskey,
+  fetchGroupsViaAjax,
+  filterStudentsByGroups,
+  hasComboboxGroupSelector,
+  loadGroupMembers,
+  parseGroupsFromSelect,
+} from './groupFilter'
 import { findNavigateControl } from './navigateStudent'
 import { pickPrimarySubmission, rankSubmissionLinks } from './scoreLink'
 import {
@@ -66,6 +81,23 @@ let lastRosterFingerprint = ''
 let lastSelectedPublishKey = ''
 /** Bumps on each roster select so stale async publishes cannot win. */
 let rosterSelectSeq = 0
+
+interface GroupFilterRuntime {
+  key: string
+  cmid: string
+  groups: RosterGroup[]
+  selected: string[]
+  members: Map<string, Set<string>>
+  /** Moodle active group when the page loaded (restored after membership fetches). */
+  pageGroupId?: string
+  ready: Promise<void>
+  error?: string
+  restoreFailed?: boolean
+  nativeGroupName?: string
+}
+let groupRuntime: GroupFilterRuntime | undefined
+/** Serializes membership loads so Moodle's active-group restore is not interleaved. */
+let groupLoadChain: Promise<void> = Promise.resolve()
 
 async function main(): Promise<void> {
   if (!isExtensionAlive()) return
@@ -126,6 +158,7 @@ async function main(): Promise<void> {
                 ? message.resumeUserid
                 : message.userid
             await stashResumeRosterUserid(resume)
+            await prepareQuickGradingSave()
             sendResponse(
               saveQuickGrade(document, message.userid, message.grade, message.comment),
             )
@@ -136,6 +169,16 @@ async function main(): Promise<void> {
         })()
         return true
       }
+      if (message.type === 'REFRESH_GROUP_MEMBERS') {
+        if (!isGradingTablePage()) {
+          sendResponse({ ok: false, error: 'Open the View all submissions page to use groups.' })
+          return
+        }
+        // Reply now; refresh republishes the roster through the background (avoid nested round-trips).
+        void refreshGroupFilter().catch(() => undefined)
+        sendResponse({ ok: true })
+        return
+      }
       if (message.type === 'SAVE_QUICK_GRADES_BULK') {
         void (async () => {
           try {
@@ -144,6 +187,7 @@ async function main(): Promise<void> {
                 ? message.resumeUserid
                 : message.items[0]?.userid
             if (resume) await stashResumeRosterUserid(resume)
+            await prepareQuickGradingSave()
             sendResponse(saveQuickGradesBulk(document, message.items))
           } catch (error: unknown) {
             const text = error instanceof Error ? error.message : 'Bulk save failed'
@@ -161,6 +205,10 @@ async function main(): Promise<void> {
   try {
     chrome.storage.onChanged.addListener((changes, area) => {
       if (stopped || !isExtensionAlive()) return
+      if (area === 'local' && changes[STORAGE_KEYS.groupFilterByCmid]) {
+        void applyStoredGroupSelection()
+        return
+      }
       if (area !== 'sync' || !changes.settings) return
       void getSettings().then((next) => {
         settingsCache = next
@@ -191,6 +239,7 @@ async function main(): Promise<void> {
 
 async function syncPageState(): Promise<void> {
   if (isGradingTablePage()) {
+    await ensureGroupFilter()
     await publishRosterAndSelection()
     return
   }
@@ -413,18 +462,20 @@ async function stashResumeRosterUserid(userid: string): Promise<void> {
     cmid: detectCmid(),
     updatedAt: Date.now(),
   }
+  // storage.local: content scripts cannot reach storage.session by default.
   try {
-    await chrome.storage.session.set({ [STORAGE_KEYS.resumeRosterUserid]: state })
+    await chrome.storage.local.set({ [STORAGE_KEYS.resumeRosterUserid]: state })
   } catch {
-    // session stash is best-effort
+    // stash is best-effort
   }
 }
 
 async function consumeResumeRosterUserid(students: RosterStudent[]): Promise<string | undefined> {
   try {
-    const result = await chrome.storage.session.get(STORAGE_KEYS.resumeRosterUserid)
+    const result = await chrome.storage.local.get(STORAGE_KEYS.resumeRosterUserid)
     const stashed = result[STORAGE_KEYS.resumeRosterUserid] as ResumeRosterState | undefined
-    await chrome.storage.session.remove(STORAGE_KEYS.resumeRosterUserid)
+    if (!stashed) return undefined
+    await chrome.storage.local.remove(STORAGE_KEYS.resumeRosterUserid)
     if (!stashed?.userid || !/^\d+$/.test(stashed.userid)) return undefined
     if (stashed.cmid && detectCmid() && stashed.cmid !== detectCmid()) return undefined
     // Ignore stale resumes older than 2 minutes.
@@ -436,14 +487,180 @@ async function consumeResumeRosterUserid(students: RosterStudent[]): Promise<str
   }
 }
 
+/**
+ * Discover course groups and the saved selection once per assignment page.
+ * Resolves before membership loading so the first roster publish already honours the filter.
+ */
+function ensureGroupFilter(): Promise<void> {
+  const cmid = detectCmid()
+  if (!cmid) return Promise.resolve()
+  const key = groupFilterKey(location.origin, cmid)
+  if (groupRuntime?.key === key) return groupRuntime.ready
+  const runtime: GroupFilterRuntime = {
+    key,
+    cmid,
+    groups: [],
+    selected: [],
+    members: new Map(),
+    pageGroupId: detectActiveGroupId(document, location.href),
+    ready: Promise.resolve(),
+  }
+  groupRuntime = runtime
+  runtime.ready = discoverGroups(runtime).catch(() => undefined)
+  return runtime.ready
+}
+
+async function discoverGroups(runtime: GroupFilterRuntime): Promise<void> {
+  let groups = parseGroupsFromSelect(document)
+  if (groups.length === 0 && hasComboboxGroupSelector(document)) {
+    const sesskey = detectSesskey(document)
+    const courseid = detectCourseId(document)
+    if (sesskey && courseid) {
+      groups = await fetchGroupsViaAjax(location.href, sesskey, courseid, runtime.cmid)
+    }
+  }
+  if (runtime !== groupRuntime) return
+  runtime.groups = groups
+  const active = runtime.pageGroupId
+  runtime.nativeGroupName =
+    active && active !== '0'
+      ? (groups.find((group) => group.id === active)?.name ?? 'a single group')
+      : undefined
+  if (groups.length === 0) return
+
+  const saved = await getSelectedGroupIds(location.origin, runtime.cmid)
+  if (runtime !== groupRuntime) return
+  runtime.selected = saved.filter((id) => groups.some((group) => group.id === id))
+  if (runtime.selected.length > 0) void loadSelectedGroupMembers(runtime)
+}
+
+/**
+ * Moodle's quickgrading save only processes students in the session's active
+ * group. Post the page's group explicitly so a membership fetch (which changes
+ * that session value) can never shrink the saved set.
+ */
+async function prepareQuickGradingSave(): Promise<void> {
+  await groupLoadChain
+  const groupId = groupRuntime?.pageGroupId
+  if (!groupId) return
+  const form = findQuickGradeSaveControl(document)?.closest('form')
+  if (!form) return
+  let input = form.querySelector('input[data-msp-group]')
+  if (!(input instanceof HTMLInputElement)) {
+    input = document.createElement('input')
+    ;(input as HTMLInputElement).type = 'hidden'
+    ;(input as HTMLInputElement).name = 'group'
+    ;(input as HTMLInputElement).setAttribute('data-msp-group', '1')
+    form.appendChild(input)
+  }
+  ;(input as HTMLInputElement).value = groupId
+}
+
+async function applyStoredGroupSelection(): Promise<void> {
+  const runtime = groupRuntime
+  if (!runtime || !isGradingTablePage()) return
+  const saved = await getSelectedGroupIds(location.origin, runtime.cmid)
+  if (runtime !== groupRuntime) return
+  runtime.selected = saved.filter((id) => runtime.groups.some((group) => group.id === id))
+  runtime.error = undefined
+  await loadSelectedGroupMembers(runtime)
+}
+
+async function refreshGroupFilter(): Promise<void> {
+  const cmid = detectCmid()
+  if (!cmid || !isGradingTablePage()) return
+  await groupLoadChain
+  await clearGroupMembersCache(location.origin, cmid)
+  groupRuntime = undefined
+  await ensureGroupFilter()
+  await groupLoadChain
+  forceRosterRepublish()
+  await publishRosterAndSelection()
+}
+
+function loadSelectedGroupMembers(runtime: GroupFilterRuntime): Promise<void> {
+  const run = async () => {
+    if (runtime !== groupRuntime) return
+    const missing = runtime.selected.filter((id) => !runtime.members.has(id))
+    if (missing.length > 0) {
+      forceRosterRepublish()
+      await publishRosterAndSelection()
+      try {
+        const loaded = await loadGroupMembers(
+          location.href,
+          runtime.cmid,
+          missing,
+          runtime.pageGroupId ?? '0',
+          Date.now,
+          () => {
+            runtime.restoreFailed = true
+          },
+        )
+        for (const [id, userids] of loaded) runtime.members.set(id, userids)
+        runtime.error = undefined
+      } catch (error) {
+        runtime.error =
+          error instanceof Error ? error.message : 'Could not load group members from Moodle.'
+      }
+    }
+    if (runtime !== groupRuntime) return
+    forceRosterRepublish()
+    await publishRosterAndSelection()
+  }
+  groupLoadChain = groupLoadChain.then(run, run)
+  return groupLoadChain
+}
+
+function forceRosterRepublish(): void {
+  lastRosterFingerprint = ''
+}
+
+/** Roster after the side-panel group filter; navigation/prefetch/grading all use this. */
+function buildVisibleRosterPayload(): {
+  cmid?: string
+  students: RosterStudent[]
+  totalOnPage: number
+} {
+  const payload = buildRosterPayload(document)
+  const runtime = groupRuntime
+  let students = payload.students
+  if (runtime && runtime.selected.length > 0) {
+    // Unknown membership (loading/error) shows nobody, so bulk actions never reach other groups.
+    students = filterStudentsByGroups(payload.students, runtime.selected, runtime.members) ?? []
+  }
+  return { ...payload, students, totalOnPage: payload.students.length }
+}
+
+function groupFilterStatus(totalOnPage: number): GroupFilterStatus | undefined {
+  const runtime = groupRuntime
+  if (!runtime || runtime.groups.length === 0) return undefined
+  return {
+    selected: runtime.selected.slice(),
+    totalOnPage,
+    loading: !runtime.error && runtime.selected.some((id) => !runtime.members.has(id)),
+    error:
+      runtime.error ??
+      (runtime.restoreFailed
+        ? 'Could not restore Moodle’s group selection; reload the grading page before saving in Moodle directly.'
+        : undefined),
+    nativeGroupName: runtime.nativeGroupName,
+  }
+}
+
 async function publishRosterAndSelection(): Promise<void> {
   if (!isExtensionAlive()) return
-  const payload = buildRosterPayload(document)
-  const fingerprint = payload.students
-    .map((s) => `${s.userid}:${s.files.map((f) => f.url).join(',')}:${s.grade ?? ''}`)
-    .join('|')
+  const payload = buildVisibleRosterPayload()
+  const groupStatus = groupFilterStatus(payload.totalOnPage)
+  const fingerprint =
+    payload.students
+      .map((s) => `${s.userid}:${s.files.map((f) => f.url).join(',')}:${s.grade ?? ''}`)
+      .join('|') +
+    `#${groupRuntime?.groups.map((g) => g.id).join(',') ?? ''}#${JSON.stringify(groupStatus ?? null)}`
 
-  const resumed = await consumeResumeRosterUserid(payload.students)
+  // Keep the post-Continue resume stash until group members are known.
+  const resumed = groupStatus?.loading
+    ? undefined
+    : await consumeResumeRosterUserid(payload.students)
   if (resumed) {
     selectedRosterUserid = resumed
     // Force republish/preview after Moodle's Continue redirect.
@@ -451,9 +668,28 @@ async function publishRosterAndSelection(): Promise<void> {
     lastRosterFingerprint = ''
   }
 
+  const previousUserid = selectedRosterUserid
   if (!selectedRosterUserid || !payload.students.some((s) => s.userid === selectedRosterUserid)) {
     selectedRosterUserid =
       payload.students.find((s) => s.files.length > 0)?.userid ?? payload.students[0]?.userid
+  }
+  if (!selectedRosterUserid && previousUserid) {
+    // Group filter matches nobody: drop the previous student's files from the side panel.
+    lastSelectedPublishKey = ''
+    try {
+      await chrome.runtime.sendMessage({
+        type: 'SUBMISSION_LIST',
+        files: [],
+        studentKey: `user:${previousUserid}`,
+        userid: previousUserid,
+        cmid: payload.cmid,
+      } satisfies ExtensionMessage)
+    } catch (error) {
+      if (isContextInvalidated(error)) {
+        stopped = true
+        return
+      }
+    }
   }
 
   if (fingerprint !== lastRosterFingerprint) {
@@ -463,6 +699,8 @@ async function publishRosterAndSelection(): Promise<void> {
       cmid: payload.cmid,
       students: payload.students,
       selectedUserid: selectedRosterUserid,
+      groups: groupRuntime?.groups,
+      groupFilter: groupStatus,
     }
     try {
       await chrome.runtime.sendMessage(message)
@@ -492,7 +730,7 @@ async function selectRosterStudent(userid: string): Promise<ExtensionResponse> {
   if (!isGradingTablePage()) {
     return { ok: false, error: 'Open the View all submissions page to use the roster.' }
   }
-  const payload = buildRosterPayload(document)
+  const payload = buildVisibleRosterPayload()
   const student = payload.students.find((s) => s.userid === userid)
   if (!student) {
     return { ok: false, error: 'Student not found on this grading page.' }
@@ -506,6 +744,8 @@ async function selectRosterStudent(userid: string): Promise<ExtensionResponse> {
     cmid: payload.cmid,
     students: payload.students,
     selectedUserid: userid,
+    groups: groupRuntime?.groups,
+    groupFilter: groupFilterStatus(payload.totalOnPage),
   }
   try {
     await chrome.runtime.sendMessage(rosterMessage)
@@ -730,7 +970,7 @@ export async function navigateStudent(
   direction: 'next' | 'prev',
 ): Promise<ExtensionResponse> {
   if (isGradingTablePage()) {
-    const students = buildRosterPayload(document).students
+    const students = buildVisibleRosterPayload().students
     if (students.length === 0) {
       return { ok: false, error: 'No students found on this grading page.' }
     }

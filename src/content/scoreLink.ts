@@ -1,4 +1,4 @@
-import { detectPreviewKind, extensionOf } from '../lib/mime'
+import { detectPreviewKindForFile, extensionOf } from '../lib/mime'
 import type { AssignmentPref, PreviewKind } from '../lib/types'
 import { submissionLinkPriority } from './linkDetect'
 
@@ -33,6 +33,8 @@ export function kindScore(kind: PreviewKind): number {
       return 28
     case 'ipynb':
       return 27
+    case 'onlinetext':
+      return 26
     case 'text':
       return 25
     case 'unsupported':
@@ -49,7 +51,7 @@ export function scoreLink(
   pref?: AssignmentPref,
 ): number {
   const areaBoost = submissionLinkPriority(link.url)
-  const kind = detectPreviewKind(link.filename)
+  const kind = detectPreviewKindForFile(link)
   let score = areaBoost + kindScore(kind)
 
   const base = link.filename.split(/[/\\]/).pop() ?? link.filename
@@ -57,7 +59,10 @@ export function scoreLink(
 
   const ext = extensionOf(link.filename)
   if (pref?.skipText && kind === 'text') score -= 40
-  if (pref?.preferredKind && kind === pref.preferredKind) score += 25
+  if (pref?.preferredKind && kind === pref.preferredKind) {
+    // Online text sits below the file area; it needs a larger boost to beat a PDF.
+    score += kind === 'onlinetext' ? 60 : 25
+  }
   if (ext === 'txt' && !pref?.preferredKind) score -= 5
 
   return score
